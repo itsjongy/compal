@@ -2,60 +2,486 @@
 //  ContentView.swift
 //  Compal
 //
-//  Created by David Del Toro on 11/30/26.
-//
 
 import SwiftUI
-import SwiftData
+import CoreLocation
+import Combine
+import ContactsUI
+import MessageUI
+import UIKit
+
+private struct Friend: Identifiable {
+    let id: Int
+    let name: String
+    let initials: String
+    let color: Color
+    let coordinate: CLLocationCoordinate2D
+    let distance: String
+    let bearing: CLLocationDirection
+    let updated: String
+}
 
 struct ContentView: View {
-    @Environment(\.modelContext) private var modelContext
-    @Query private var items: [Item]
+    @StateObject private var compass = CompassLocationManager()
+    @State private var selectedFriend = 0
+    @State private var showingFriends = false
+    @State private var showingInvite = false
+    @State private var showingContactPicker = false
+    @State private var showingMessageComposer = false
+    @State private var invitePhoneNumber: String?
+
+    private let friends = [
+        Friend(id: 0, name: "Maya Chen", initials: "MC", color: Color(red: 0.97, green: 0.48, blue: 0.38), coordinate: .init(latitude: 37.7796, longitude: -122.4184), distance: "0.8", bearing: 42, updated: "just now"),
+        Friend(id: 1, name: "Jordan Lee", initials: "JL", color: Color(red: 0.52, green: 0.48, blue: 0.92), coordinate: .init(latitude: 37.7718, longitude: -122.4268), distance: "1.2", bearing: 228, updated: "2 min ago"),
+        Friend(id: 2, name: "Sam Rivera", initials: "SR", color: Color(red: 0.23, green: 0.68, blue: 0.58), coordinate: .init(latitude: 37.7862, longitude: -122.4112), distance: "2.4", bearing: 16, updated: "5 min ago")
+    ]
+
+    private var friend: Friend { friends[selectedFriend] }
+    private var distanceMiles: Double {
+        guard let location = compass.location else { return Double(friend.distance) ?? 0 }
+        return location.distance(from: CLLocation(latitude: friend.coordinate.latitude, longitude: friend.coordinate.longitude)) / 1609.344
+    }
+    private var friendBearing: CLLocationDirection {
+        guard let location = compass.location else { return friend.bearing }
+        let target = CLLocation(latitude: friend.coordinate.latitude, longitude: friend.coordinate.longitude)
+        let lat1 = location.coordinate.latitude * .pi / 180
+        let lat2 = target.coordinate.latitude * .pi / 180
+        let deltaLongitude = (target.coordinate.longitude - location.coordinate.longitude) * .pi / 180
+        let y = sin(deltaLongitude) * cos(lat2)
+        let x = cos(lat1) * sin(lat2) - sin(lat1) * cos(lat2) * cos(deltaLongitude)
+        return (atan2(y, x) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
+    }
+    private var distanceTint: Color {
+        let miles = distanceMiles
+        if miles < 0.5 { return Color(red: 0.22, green: 0.72, blue: 0.52) }
+        if miles < 1.5 { return Color(red: 0.96, green: 0.67, blue: 0.29) }
+        return Color(red: 0.97, green: 0.39, blue: 0.35)
+    }
 
     var body: some View {
-        NavigationSplitView {
+        ZStack {
+            Color(red: 0.965, green: 0.957, blue: 0.933).ignoresSafeArea()
+            VStack(spacing: 0) {
+                header
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 22) {
+                        friendCard
+                        compassCard
+                        distanceCard
+                        updateNote
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 22)
+                    .padding(.bottom, 26)
+                }
+                bottomBar
+            }
+        }
+        .preferredColorScheme(.light)
+        .sheet(isPresented: $showingFriends) { friendPicker }
+        .sheet(isPresented: $showingInvite) { inviteSheet }
+        .sheet(isPresented: $showingContactPicker) {
+            ContactPicker { phoneNumber in
+                invitePhoneNumber = phoneNumber
+                showingContactPicker = false
+                if phoneNumber != nil { showingMessageComposer = true }
+            }
+            .ignoresSafeArea()
+        }
+        .sheet(isPresented: $showingMessageComposer) {
+            if let invitePhoneNumber {
+                MessageComposer(recipients: [invitePhoneNumber], message: "I'd like to share locations with you on Waypoint so we can find each other.") {
+                    showingMessageComposer = false
+                }
+                .ignoresSafeArea()
+            }
+        }
+        .onAppear { compass.start() }
+    }
+
+    private var header: some View {
+        HStack {
+            HStack(spacing: 9) {
+                Image(systemName: "location.north.circle.fill")
+                    .font(.system(size: 27, weight: .medium))
+                    .foregroundStyle(Color(red: 0.15, green: 0.25, blue: 0.22))
+                Text("waypoint")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .tracking(-0.7)
+                    .foregroundStyle(Color(red: 0.15, green: 0.25, blue: 0.22))
+            }
+            Spacer()
+            Button { showingFriends = true } label: {
+                HStack(spacing: 7) {
+                    Image(systemName: "person.2.fill").font(.system(size: 13, weight: .semibold))
+                    Text("3 friends").font(.system(size: 13, weight: .semibold))
+                }
+                .foregroundStyle(Color(red: 0.20, green: 0.31, blue: 0.28))
+                .padding(.horizontal, 13).padding(.vertical, 10)
+                .background(.white.opacity(0.8), in: Capsule())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 6)
+    }
+
+    private var friendCard: some View {
+        HStack(spacing: 13) {
+            ZStack(alignment: .bottomTrailing) {
+                Circle().fill(friend.color.opacity(0.16)).frame(width: 54, height: 54)
+                    .overlay(Text(friend.initials).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(friend.color))
+                Circle().fill(Color(red: 0.25, green: 0.75, blue: 0.52)).frame(width: 13, height: 13)
+                    .overlay(Circle().stroke(.white, lineWidth: 2)).offset(x: 1, y: 1)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(friend.name).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                HStack(spacing: 5) {
+                    Circle().fill(Color(red: 0.25, green: 0.75, blue: 0.52)).frame(width: 6, height: 6)
+                    Text("Sharing location · (friend.updated)").font(.system(size: 12, weight: .medium)).foregroundStyle(muted)
+                }
+            }
+            Spacer()
+            Button { showingFriends = true } label: {
+                Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(ink.opacity(0.65))
+                    .frame(width: 34, height: 34).background(Color.black.opacity(0.045), in: Circle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private var compassCard: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Label("FRIEND COMPASS", systemImage: "safari.fill")
+                    .font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1.35)
+                    .foregroundStyle(muted)
+                Spacer()
+                HStack(spacing: 5) {
+                    Circle().fill(distanceTint).frame(width: 6, height: 6)
+                    Text("LIVE DIRECTION").font(.system(size: 9, weight: .bold, design: .rounded)).tracking(0.9).foregroundStyle(muted)
+                }
+            }
+            .padding(.horizontal, 5)
+
+            GeometryReader { geometry in
+                let side = min(geometry.size.width, 310.0)
+                ZStack {
+                    Circle().fill(Color(red: 0.975, green: 0.973, blue: 0.957)).frame(width: side, height: side)
+                    Circle().stroke(Color(red: 0.89, green: 0.89, blue: 0.85), lineWidth: 1).frame(width: side * 0.94, height: side * 0.94)
+                    Circle().stroke(Color(red: 0.90, green: 0.90, blue: 0.87), style: StrokeStyle(lineWidth: 1, dash: [2, 5])).frame(width: side * 0.72, height: side * 0.72)
+                    Circle().stroke(Color(red: 0.90, green: 0.90, blue: 0.87), style: StrokeStyle(lineWidth: 1, dash: [2, 5])).frame(width: side * 0.48, height: side * 0.48)
+                    compassTicks(size: side)
+                    ForEach(0..<12) { index in
+                        let angle = Double(index) * 30
+                        Capsule().fill(index.isMultiple(of: 3) ? ink.opacity(0.32) : ink.opacity(0.14))
+                            .frame(width: index.isMultiple(of: 3) ? 2 : 1.5, height: index.isMultiple(of: 3) ? 9 : 5)
+                            .offset(y: -side * 0.455).rotationEffect(.degrees(angle))
+                    }
+                    Text("N").font(.system(size: 11, weight: .heavy, design: .rounded)).foregroundStyle(ink).offset(y: -side * 0.39)
+                    Text("E").font(.system(size: 10, weight: .bold, design: .rounded)).foregroundStyle(muted).offset(x: side * 0.39)
+                    Text("S").font(.system(size: 10, weight: .bold, design: .rounded)).foregroundStyle(muted).offset(y: side * 0.39)
+                    Text("W").font(.system(size: 10, weight: .bold, design: .rounded)).foregroundStyle(muted).offset(x: -side * 0.39)
+
+                    // Keep every needle layer in the compass' square coordinate space so it
+                    // rotates around the center instead of using Path's off-center bounds.
+                    ZStack {
+                        Capsule().fill(distanceTint.opacity(0.12))
+                            .frame(width: 32, height: side * 0.32)
+                            .offset(y: -side * 0.16)
+                        NeedleHead().fill(distanceTint)
+                        NeedleTail().fill(ink.opacity(0.18))
+                        Circle().fill(.white).frame(width: 26, height: 26).overlay(Circle().stroke(ink.opacity(0.12), lineWidth: 1))
+                        Circle().fill(distanceTint).frame(width: 9, height: 9)
+                    }
+                    .frame(width: side, height: side)
+                    .rotationEffect(.degrees(friendBearing - compass.heading))
+                    .shadow(color: distanceTint.opacity(0.16), radius: 12, y: 5)
+                    .animation(.easeInOut(duration: 0.4), value: compass.heading)
+                    .animation(.spring(response: 0.5, dampingFraction: 0.75), value: friendBearing)
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+            }
+            .frame(height: 310)
+
+            HStack(spacing: 6) {
+                Image(systemName: "location.fill").font(.system(size: 10))
+                Text("YOUR HEADING").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1.1)
+                Text("·").font(.system(size: 12, weight: .bold))
+                Text("\(Int(compass.heading.rounded()))° \(compass.cardinalDirection)").font(.system(size: 11, weight: .semibold, design: .rounded))
+            }
+            .foregroundStyle(muted)
+            .padding(.horizontal, 13).padding(.vertical, 8)
+            .background(Color(red: 0.96, green: 0.96, blue: 0.94), in: Capsule())
+        }
+        .padding(.horizontal, 17).padding(.top, 17).padding(.bottom, 16)
+        .background(.white, in: RoundedRectangle(cornerRadius: 25, style: .continuous))
+    }
+
+    private func compassTicks(size: CGFloat) -> some View {
+        ZStack {
+            ForEach(0..<72) { tick in
+                Capsule().fill(tick.isMultiple(of: 6) ? ink.opacity(0.25) : ink.opacity(0.10))
+                    .frame(width: tick.isMultiple(of: 6) ? 1.5 : 1, height: tick.isMultiple(of: 6) ? 8 : 4)
+                    .offset(y: -size * 0.465).rotationEffect(.degrees(Double(tick) * 5))
+            }
+        }
+    }
+
+    private var distanceCard: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("DISTANCE AWAY").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1.1).foregroundStyle(muted)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Text(String(format: "%.1f", distanceMiles)).font(.system(size: 37, weight: .bold, design: .rounded)).tracking(-1.8).foregroundStyle(distanceTint)
+                    Text("mi").font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(muted)
+                }
+            }
+            Spacer()
+            Rectangle().fill(Color.black.opacity(0.08)).frame(width: 1, height: 45)
+            Spacer()
+            VStack(alignment: .leading, spacing: 7) {
+                Label("NEARBY", systemImage: "figure.walk")
+                    .font(.system(size: 10, weight: .bold, design: .rounded)).tracking(0.8).foregroundStyle(muted)
+                Text(walkEstimate).font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(ink)
+            }
+            Spacer(minLength: 4)
+            ZStack {
+                Circle().fill(distanceTint.opacity(0.1)).frame(width: 42, height: 42)
+                Image(systemName: "arrow.up.right").font(.system(size: 15, weight: .bold)).foregroundStyle(distanceTint)
+            }
+        }
+        .padding(.horizontal, 19).padding(.vertical, 16)
+        .background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(alignment: .bottomLeading) {
+            Capsule().fill(distanceTint).frame(width: 48, height: 3).padding(.leading, 19).padding(.bottom, 0)
+        }
+    }
+
+    private var walkEstimate: String {
+        let minutes = max(1, Int(distanceMiles * 20))
+        return "~\(minutes) min walk"
+    }
+
+    private var updateNote: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "info.circle.fill").font(.system(size: 14)).foregroundStyle(muted.opacity(0.75))
+            Text("Distance colors shift from green to amber to coral as your friend gets farther away.")
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(muted).lineSpacing(3)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 5)
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 12) {
+            Button { showingInvite = true } label: {
+                HStack(spacing: 9) {
+                    Image(systemName: "person.badge.plus").font(.system(size: 15, weight: .semibold))
+                    Text("Invite a friend").font(.system(size: 15, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 54)
+                .background(ink, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            Button { compass.requestLocation() } label: {
+                Image(systemName: "location.north.fill").font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(ink).frame(width: 54, height: 54).background(.white, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Update my location")
+        }
+        .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 12)
+        .background(Color(red: 0.965, green: 0.957, blue: 0.933))
+    }
+
+    private var friendPicker: some View {
+        NavigationStack {
             List {
-                ForEach(items) { item in
-                    NavigationLink {
-                        Text("Item at \(item.timestamp, format: Date.FormatStyle(date: .numeric, time: .standard))")
+                ForEach(Array(friends.enumerated()), id: \.element.id) { index, item in
+                    Button {
+                        selectedFriend = index
+                        showingFriends = false
                     } label: {
-                        Text(item.timestamp, format: Date.FormatStyle(date: .numeric, time: .standard))
-                    }
-                }
-                .onDelete(perform: deleteItems)
-            }
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    EditButton()
-                }
-                ToolbarItem {
-                    Button(action: addItem) {
-                        Label("Add Item", systemImage: "plus")
-                    }
+                        HStack(spacing: 12) {
+                            Circle().fill(item.color.opacity(0.16)).frame(width: 44, height: 44)
+                                .overlay(Text(item.initials).font(.system(size: 14, weight: .bold)).foregroundStyle(item.color))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(item.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(ink)
+                                Text("\(item.distance) mi away · updated \(item.updated)").font(.system(size: 12)).foregroundStyle(muted)
+                            }
+                            Spacer()
+                            if index == selectedFriend { Image(systemName: "checkmark.circle.fill").foregroundStyle(distanceTint) }
+                        }.padding(.vertical, 4)
+                    }.listRowBackground(Color.white)
                 }
             }
-        } detail: {
-            Text("Select an item")
+            .scrollContentBackground(.hidden).background(Color(red: 0.965, green: 0.957, blue: 0.933))
+            .navigationTitle("Your friends").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showingFriends = false }.tint(ink) } }
         }
+        .presentationDetents([.medium, .large])
     }
 
-    private func addItem() {
-        withAnimation {
-            let newItem = Item(timestamp: Date())
-            modelContext.insert(newItem)
-        }
+    private var inviteSheet: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                Image(systemName: "location.circle.fill").font(.system(size: 58)).foregroundStyle(ink).padding(.top, 18)
+                Text("Meet up with your people").font(.system(size: 23, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                Text("Invite friends to share their live location and find each other with the compass.")
+                    .font(.system(size: 15)).multilineTextAlignment(.center).foregroundStyle(muted).padding(.horizontal, 28)
+                Button {
+                    if MFMessageComposeViewController.canSendText() {
+                        showingInvite = false
+                        showingContactPicker = true
+                    }
+                } label: {
+                    Label("Choose a contact to text", systemImage: "message.fill")
+                        .font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity).frame(height: 54).background(ink, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .disabled(!MFMessageComposeViewController.canSendText())
+                .padding(.horizontal, 25).padding(.top, 6)
+                if !MFMessageComposeViewController.canSendText() {
+                    Text("Text messaging isn’t available on this device.")
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(muted)
+                }
+                Spacer()
+            }
+            .frame(maxWidth: .infinity).background(Color(red: 0.965, green: 0.957, blue: 0.933))
+            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showingInvite = false }.tint(ink) } }
+        }.presentationDetents([.medium])
     }
 
-    private func deleteItems(offsets: IndexSet) {
-        withAnimation {
-            for index in offsets {
-                modelContext.delete(items[index])
+    private var ink: Color { Color(red: 0.15, green: 0.25, blue: 0.22) }
+    private var muted: Color { Color(red: 0.47, green: 0.52, blue: 0.49) }
+}
+
+private struct NeedleHead: Shape {
+    func path(in rect: CGRect) -> Path {
+        let center = rect.midX
+        var path = Path()
+        path.move(to: CGPoint(x: center, y: rect.minY + rect.height * 0.16))
+        path.addLine(to: CGPoint(x: center - 13, y: rect.midY + 7))
+        path.addQuadCurve(to: CGPoint(x: center, y: rect.midY + 2), control: CGPoint(x: center - 7, y: rect.midY + 2))
+        path.addQuadCurve(to: CGPoint(x: center + 13, y: rect.midY + 7), control: CGPoint(x: center + 7, y: rect.midY + 2))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct NeedleTail: Shape {
+    func path(in rect: CGRect) -> Path {
+        let center = rect.midX
+        var path = Path()
+        path.move(to: CGPoint(x: center, y: rect.maxY - rect.height * 0.18))
+        path.addLine(to: CGPoint(x: center - 10, y: rect.midY - 3))
+        path.addQuadCurve(to: CGPoint(x: center, y: rect.midY + 2), control: CGPoint(x: center - 6, y: rect.midY + 2))
+        path.addQuadCurve(to: CGPoint(x: center + 10, y: rect.midY - 3), control: CGPoint(x: center + 6, y: rect.midY + 2))
+        path.closeSubpath()
+        return path
+    }
+}
+
+private struct ContactPicker: UIViewControllerRepresentable {
+    let onPick: (String?) -> Void
+
+    func makeUIViewController(context: Context) -> CNContactPickerViewController {
+        let picker = CNContactPickerViewController()
+        picker.delegate = context.coordinator
+        picker.displayedPropertyKeys = [CNContactPhoneNumbersKey]
+        return picker
+    }
+
+    func updateUIViewController(_ controller: CNContactPickerViewController, context: Context) { }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
+
+    final class Coordinator: NSObject, CNContactPickerDelegate {
+        let onPick: (String?) -> Void
+        init(onPick: @escaping (String?) -> Void) { self.onPick = onPick }
+
+        func contactPicker(_ picker: CNContactPickerViewController, didSelect contactProperty: CNContactProperty) {
+            guard let phone = contactProperty.value as? CNPhoneNumber else {
+                onPick(nil)
+                return
             }
+            onPick(phone.stringValue)
+        }
+
+        func contactPickerDidCancel(_ picker: CNContactPickerViewController) { onPick(nil) }
+    }
+}
+
+private struct MessageComposer: UIViewControllerRepresentable {
+    let recipients: [String]
+    let message: String
+    let onFinish: () -> Void
+
+    func makeUIViewController(context: Context) -> MFMessageComposeViewController {
+        let composer = MFMessageComposeViewController()
+        composer.recipients = recipients
+        composer.body = message
+        composer.messageComposeDelegate = context.coordinator
+        return composer
+    }
+
+    func updateUIViewController(_ controller: MFMessageComposeViewController, context: Context) { }
+
+    func makeCoordinator() -> Coordinator { Coordinator(onFinish: onFinish) }
+
+    final class Coordinator: NSObject, MFMessageComposeViewControllerDelegate {
+        let onFinish: () -> Void
+        init(onFinish: @escaping () -> Void) { self.onFinish = onFinish }
+        func messageComposeViewController(_ controller: MFMessageComposeViewController, didFinishWith result: MessageComposeResult) {
+            controller.dismiss(animated: true, completion: onFinish)
         }
     }
+}
+
+@MainActor
+private final class CompassLocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
+    @Published var heading: CLLocationDirection = 0
+    @Published var location: CLLocation?
+    private let manager = CLLocationManager()
+
+    var cardinalDirection: String {
+        let directions = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+        return directions[Int(((heading + 22.5).truncatingRemainder(dividingBy: 360)) / 45)]
+    }
+
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyBest
+        manager.headingFilter = 2
+    }
+
+    func start() {
+        guard CLLocationManager.locationServicesEnabled() else { return }
+        manager.requestWhenInUseAuthorization()
+        manager.startUpdatingHeading()
+        manager.startUpdatingLocation()
+    }
+
+    func requestLocation() {
+        manager.requestLocation()
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
+        let value = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
+        heading = value
+    }
+
+    func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        location = locations.last
+    }
+
+    func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) { }
 }
 
 #Preview {
     ContentView()
-        .modelContainer(for: Item.self, inMemory: true)
 }
+
