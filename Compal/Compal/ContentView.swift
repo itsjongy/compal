@@ -14,6 +14,7 @@ struct ContentView: View {
     @EnvironmentObject private var session: SessionStore
     @StateObject private var compass = CompassLocationManager()
     @StateObject private var friendsStore = FriendsStore()
+    @StateObject private var sharer = LocationSharer()
     @Environment(\.scenePhase) private var scenePhase
     @State private var selectedFriendID: UUID?
     @State private var showingFriends = false
@@ -81,6 +82,7 @@ struct ContentView: View {
                         }
                         compassCard
                         distanceCard
+                        sharingCard
                         updateNote
                     }
                     .padding(.horizontal, 20)
@@ -117,6 +119,10 @@ struct ContentView: View {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await reloadFriends() } }
+        }
+        .onChange(of: compass.location) { _, location in
+            guard let location, let myID = session.profile?.id else { return }
+            Task { await sharer.handle(location, heading: compass.heading, userID: myID) }
         }
     }
 
@@ -322,6 +328,63 @@ struct ContentView: View {
         return "~\(Int((Double(minutes) / 60).rounded())) hr drive"
     }
 
+    private var sharingCard: some View {
+        let denied = compass.isAccessDenied
+        let sharing = !denied && !sharer.isPaused
+        let tint = sharing ? Color(red: 0.25, green: 0.75, blue: 0.52) : muted
+        return HStack(spacing: 13) {
+            ZStack {
+                Circle().fill(tint.opacity(0.14)).frame(width: 42, height: 42)
+                Image(systemName: denied ? "location.slash.fill" : (sharing ? "location.fill" : "location.slash"))
+                    .font(.system(size: 16, weight: .semibold)).foregroundStyle(tint)
+            }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(denied ? "Location access is off" : (sharing ? "Sharing your location" : "Sharing paused"))
+                    .font(.system(size: 15, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    Text(sharingSubtitle(denied: denied, now: context.date))
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            if denied {
+                Button("Settings") {
+                    if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .background(ink, in: Capsule())
+                .buttonStyle(.plain)
+            } else {
+                Toggle("Share my location", isOn: Binding(
+                    get: { !sharer.isPaused },
+                    set: { on in
+                        if on {
+                            sharer.resume()
+                            compass.requestLocation()
+                        } else if let myID = session.profile?.id {
+                            Task { await sharer.pause(userID: myID) }
+                        }
+                    }
+                ))
+                .labelsHidden()
+                .tint(Color(red: 0.25, green: 0.75, blue: 0.52))
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 14)
+        .background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func sharingSubtitle(denied: Bool, now: Date) -> String {
+        if denied { return "Turn on location for this app so friends can find you." }
+        if sharer.isPaused { return "Friends can't see where you are." }
+        if let error = sharer.errorMessage { return error }
+        if let last = sharer.lastUploaded { return "Friends can see you · updated \(updatedText(last, now: now))" }
+        return "Waiting for your location…"
+    }
+
     private var updateNote: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "info.circle.fill").font(.system(size: 14)).foregroundStyle(muted.opacity(0.75))
@@ -515,7 +578,10 @@ private struct MessageComposer: UIViewControllerRepresentable {
 private final class CompassLocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var heading: CLLocationDirection = 0
     @Published var location: CLLocation?
+    @Published private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
     private let manager = CLLocationManager()
+
+    var isAccessDenied: Bool { authorizationStatus == .denied || authorizationStatus == .restricted }
 
     var cardinalDirection: String {
         let directions = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
@@ -527,6 +593,15 @@ private final class CompassLocationManager: NSObject, ObservableObject, CLLocati
         manager.delegate = self
         manager.desiredAccuracy = kCLLocationAccuracyBest
         manager.headingFilter = 2
+        authorizationStatus = manager.authorizationStatus
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        authorizationStatus = manager.authorizationStatus
+        if manager.authorizationStatus == .authorizedWhenInUse || manager.authorizationStatus == .authorizedAlways {
+            manager.startUpdatingLocation()
+            manager.startUpdatingHeading()
+        }
     }
 
     func start() {

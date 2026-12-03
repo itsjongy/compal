@@ -28,10 +28,12 @@ What's left to make Compal a working app, in order. Each section depends on the 
 
 ## 3. Location sharing
 
-- [ ] Upload your own location. `CompassLocationManager` receives it but never sends it anywhere.
-- [ ] Throttle uploads (for example, only after moving about 10 m or every N seconds) to save battery and writes.
-- [ ] Decide on background sharing. Right now the app asks for "When In Use" only. Sharing while closed needs "Always" permission, the `location` background mode, and `NSLocationAlwaysAndWhenInUseUsageDescription`. The `remote-notification` background mode is on but unused.
-- [ ] Add a control to pause or stop sharing.
+- [x] Upload your own location while the app is open (`LocationSharer.swift`): at most every 15 seconds and only after moving 10 m, plus a check-in every 60 seconds; readings worse than 100 m are skipped.
+- [x] The server stamps `updated_at` (migration `20261203000000_locations_server_timestamp.sql`), so a wrong phone clock can't fake freshness.
+- [x] Sharing card with an on/off switch. Turning it off deletes your row from `locations`. If location permission is off, the card says so and links to Settings.
+- [x] Decided: share only while the app is open for now.
+- [ ] **You: test it on your iPhone** (see below in the chat / ask Claude to check that your location reached Supabase).
+- [ ] **Later: background sharing.** Needs "Always" permission, the `location` background mode, `NSLocationAlwaysAndWhenInUseUsageDescription`, and battery-friendly updates (significant-change or visits monitoring). The `remote-notification` background mode is on but unused.
 
 ## 4. Friends
 
@@ -51,7 +53,7 @@ What's left to make Compal a working app, in order. Each section depends on the 
 - [ ] The arrow in the distance card always points up-right (`arrow.up.right`). Rotate it to the friend's real direction or use a static icon.
 - [x] Improve the walk estimate: walking time under 2 miles, rough driving time (45 mph) beyond that.
 - [x] Add an empty state. `friends[selectedFriend]` crashes when the list is empty.
-- [ ] Show a message when location permission is denied (`didFailWithError` is empty, so the compass just sits at 0°).
+- [x] Show a message when location permission is denied (the sharing card shows it, with a Settings button).
 - [ ] Prompt for compass calibration and check heading accuracy, so the needle isn't silently wrong.
 
 ## 6. Tests

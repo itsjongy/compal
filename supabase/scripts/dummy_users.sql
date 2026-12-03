@@ -1,14 +1,17 @@
 -- Dummy friends for testing.
 --
--- Turns three leftover anonymous test accounts into sample friends of Patrick
--- (b9a13262-975c-4e6a-89ba-7ca1ae3a8284, created on his iPhone):
---   Maya Chen   - accepted friend
---   Jordan Lee  - accepted friend
---   Sam Rivera  - pending request sent to Patrick
+-- Turns three leftover anonymous test accounts into sample friends:
+--   Maya Chen   (San Francisco) - friends with Patrick and David
+--   Jordan Lee  (Los Angeles)   - friends with Patrick
+--   Sam Rivera  (New York)      - friends with David; pending request to Patrick
 --
 -- This is test data for the shared Supabase project, not a migration: the
 -- user ids only exist in that project. Safe to re-run: it resets the dummies
 -- to the values below.
+--
+-- Note: the locations_set_updated_at trigger stamps updated_at with the
+-- server time, so every dummy shows as "just now" right after a run (the
+-- minutes_ago column below no longer has any effect).
 --
 -- Run:    supabase db query --remote -f supabase/scripts/dummy_users.sql
 -- Find:   select id, raw_user_meta_data->>'name' from auth.users where raw_user_meta_data->>'dummy' = 'true';
@@ -17,11 +20,11 @@
 
 begin;
 
-create temp table dummies (id uuid, name text, color text, lat float8, lon float8, heading float8, minutes_ago int, friendship text) on commit drop;
+create temp table dummies (id uuid, name text, color text, lat float8, lon float8, heading float8, minutes_ago int) on commit drop;
 insert into dummies values
-    ('77c0e8f3-f22f-407c-a07c-872e6f0c56ac', 'Maya Chen',  '#F77A61', 37.7796, -122.4184,  42, 0, 'accepted'),  -- San Francisco (Civic Center)
-    ('7be117f9-0c92-4be0-b25d-ff3ef6767c07', 'Jordan Lee', '#857AEB', 34.0522, -118.2437, 228, 2, 'accepted'),  -- Los Angeles (downtown)
-    ('e4a98390-c7af-4099-af71-ba69b1fe6cdc', 'Sam Rivera', '#3BAD94', 40.7580,  -73.9855,  16, 5, 'pending');   -- New York (Times Square)
+    ('77c0e8f3-f22f-407c-a07c-872e6f0c56ac', 'Maya Chen',  '#F77A61', 37.7796, -122.4184,  42, 0),  -- San Francisco (Civic Center)
+    ('7be117f9-0c92-4be0-b25d-ff3ef6767c07', 'Jordan Lee', '#857AEB', 34.0522, -118.2437, 228, 2),  -- Los Angeles (downtown)
+    ('e4a98390-c7af-4099-af71-ba69b1fe6cdc', 'Sam Rivera', '#3BAD94', 40.7580,  -73.9855,  16, 5);   -- New York (Times Square)
 
 -- Tag the accounts so they're easy to find and remove later.
 update auth.users u
@@ -47,16 +50,26 @@ on conflict (user_id) do update
        accuracy   = excluded.accuracy,
        updated_at = excluded.updated_at;
 
--- Reset each dummy's friendship with Patrick. The dummy is the requester, so
--- for Sam the pending request shows up as incoming for Patrick.
+-- Friendships between dummies and real people. The dummy is always the
+-- requester, so a 'pending' row shows up as an incoming request for the
+-- real person. Each run resets these pairs to the states listed here.
+create temp table dummy_links (dummy_id uuid, user_id uuid, status text) on commit drop;
+insert into dummy_links values
+    -- Patrick (b9a13262-975c-4e6a-89ba-7ca1ae3a8284)
+    ('77c0e8f3-f22f-407c-a07c-872e6f0c56ac', 'b9a13262-975c-4e6a-89ba-7ca1ae3a8284', 'accepted'),  -- Maya
+    ('7be117f9-0c92-4be0-b25d-ff3ef6767c07', 'b9a13262-975c-4e6a-89ba-7ca1ae3a8284', 'accepted'),  -- Jordan
+    ('e4a98390-c7af-4099-af71-ba69b1fe6cdc', 'b9a13262-975c-4e6a-89ba-7ca1ae3a8284', 'pending'),   -- Sam
+    -- David (1776e818-a24a-41b3-bfa8-6a7977c92ca7)
+    ('77c0e8f3-f22f-407c-a07c-872e6f0c56ac', '1776e818-a24a-41b3-bfa8-6a7977c92ca7', 'accepted'),  -- Maya
+    ('e4a98390-c7af-4099-af71-ba69b1fe6cdc', '1776e818-a24a-41b3-bfa8-6a7977c92ca7', 'accepted');  -- Sam
+
 delete from public.friendships f
- using dummies d
- where (f.requester_id = d.id and f.addressee_id = 'b9a13262-975c-4e6a-89ba-7ca1ae3a8284')
-    or (f.addressee_id = d.id and f.requester_id = 'b9a13262-975c-4e6a-89ba-7ca1ae3a8284');
+ using dummy_links l
+ where (f.requester_id = l.dummy_id and f.addressee_id = l.user_id)
+    or (f.requester_id = l.user_id and f.addressee_id = l.dummy_id);
 
 insert into public.friendships (requester_id, addressee_id, status, accepted_at)
-select id, 'b9a13262-975c-4e6a-89ba-7ca1ae3a8284', friendship,
-       case when friendship = 'accepted' then now() end
-  from dummies;
+select dummy_id, user_id, status, case when status = 'accepted' then now() end
+  from dummy_links;
 
 commit;
