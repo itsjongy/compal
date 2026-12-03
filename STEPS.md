@@ -42,8 +42,13 @@ What's left to make Compal a working app, in order. Each section depends on the 
 - [x] Work out "updated" times from `updated_at` (refreshes every 30 seconds; the status dot turns gray after 10 minutes).
 - [x] Calculate distances in the friend picker from live locations.
 - [x] Dummy friends for testing: `supabase/scripts/dummy_users.sql` (Maya in SF and Jordan in LA as accepted friends, Sam in NYC as a pending request).
-- [ ] Invites: add a deep link or universal link (or code) to the text message, an accept flow, and a pending-requests screen.
-- [ ] Add a way to remove or block a friend.
+- [x] Invite codes (migration `20261203010000_invite_codes.sql`): every user has a permanent 8-character code (shown as XXXX-XXXX) that only they can read. Entering a friend's code, typed or pasted, makes you friends right away. "Get a new code" cancels the old one.
+- [x] Invite screen (`InviteSheet.swift`): your code with Copy / Share / Text, plus "Have a friend's code?" with a paste button.
+- [x] Friend requests list in the friends sheet with Accept / Decline, and a red badge on the header button.
+- [x] Remove a friend: swipe left (or long-press) in the friends list, with confirmation.
+- [x] Friendships are live over Realtime: a new friend or request shows up without refreshing.
+- [ ] Block a friend (not built; removing is enough for now).
+- [ ] Tappable invite links (needs a website and the paid Apple Developer Program for universal links).
 
 ## 5. Bugs and cleanup in the current code
 

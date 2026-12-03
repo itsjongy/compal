@@ -3,7 +3,7 @@
 -- Turns three leftover anonymous test accounts into sample friends:
 --   Maya Chen   (San Francisco) - friends with Patrick and David
 --   Jordan Lee  (Los Angeles)   - friends with Patrick
---   Sam Rivera  (New York)      - friends with David; pending request to Patrick
+--   Sam Rivera  (Seattle)       - friends with David; pending request to Patrick
 --
 -- This is test data for the shared Supabase project, not a migration: the
 -- user ids only exist in that project. Safe to re-run: it resets the dummies
@@ -24,7 +24,7 @@ create temp table dummies (id uuid, name text, color text, lat float8, lon float
 insert into dummies values
     ('77c0e8f3-f22f-407c-a07c-872e6f0c56ac', 'Maya Chen',  '#F77A61', 37.7796, -122.4184,  42, 0),  -- San Francisco (Civic Center)
     ('7be117f9-0c92-4be0-b25d-ff3ef6767c07', 'Jordan Lee', '#857AEB', 34.0522, -118.2437, 228, 2),  -- Los Angeles (downtown)
-    ('e4a98390-c7af-4099-af71-ba69b1fe6cdc', 'Sam Rivera', '#3BAD94', 40.7580,  -73.9855,  16, 5);   -- New York (Times Square)
+    ('e4a98390-c7af-4099-af71-ba69b1fe6cdc', 'Sam Rivera', '#3BAD94', 47.6062, -122.3321,  16, 5);   -- Seattle (downtown)
 
 -- Tag the accounts so they're easy to find and remove later.
 update auth.users u

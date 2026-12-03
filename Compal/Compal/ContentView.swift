@@ -22,6 +22,9 @@ struct ContentView: View {
     @State private var showingContactPicker = false
     @State private var showingMessageComposer = false
     @State private var invitePhoneNumber: String?
+    @State private var pendingInviteMessage = ""
+    @State private var friendPendingRemoval: Friend?
+    @State private var friendsError: String?
 
     private var friends: [Friend] { friendsStore.friends }
     private var friend: Friend? { friends.first { $0.id == selectedFriendID } ?? friends.first }
@@ -95,7 +98,18 @@ struct ContentView: View {
         }
         .preferredColorScheme(.light)
         .sheet(isPresented: $showingFriends) { friendPicker }
-        .sheet(isPresented: $showingInvite) { inviteSheet }
+        .sheet(isPresented: $showingInvite) {
+            InviteSheet(
+                friendsStore: friendsStore,
+                onTextFriend: { message in
+                    pendingInviteMessage = message
+                    showingInvite = false
+                    // Let the invite sheet finish closing before opening the contact picker.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { showingContactPicker = true }
+                },
+                onDone: { showingInvite = false }
+            )
+        }
         .sheet(isPresented: $showingContactPicker) {
             ContactPicker { phoneNumber in
                 invitePhoneNumber = phoneNumber
@@ -106,7 +120,7 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingMessageComposer) {
             if let invitePhoneNumber {
-                MessageComposer(recipients: [invitePhoneNumber], message: "I'd like to share locations with you on Waypoint so we can find each other.") {
+                MessageComposer(recipients: [invitePhoneNumber], message: pendingInviteMessage) {
                     showingMessageComposer = false
                 }
                 .ignoresSafeArea()
@@ -147,6 +161,14 @@ struct ContentView: View {
                 HStack(spacing: 7) {
                     Image(systemName: "person.2.fill").font(.system(size: 13, weight: .semibold))
                     Text(friends.count == 1 ? "1 friend" : "\(friends.count) friends").font(.system(size: 13, weight: .semibold))
+                    if !friendsStore.incomingRequests.isEmpty {
+                        Text("\(friendsStore.incomingRequests.count)")
+                            .font(.system(size: 11, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .frame(minWidth: 18, minHeight: 18)
+                            .background(Color(red: 0.97, green: 0.39, blue: 0.35), in: Capsule())
+                            .accessibilityLabel("\(friendsStore.incomingRequests.count) friend requests")
+                    }
                 }
                 .foregroundStyle(Color(red: 0.20, green: 0.31, blue: 0.28))
                 .padding(.horizontal, 13).padding(.vertical, 10)
@@ -420,72 +442,122 @@ struct ContentView: View {
     private var friendPicker: some View {
         NavigationStack {
             List {
-                if friends.isEmpty {
-                    Text(friendsStore.hasLoaded ? "No friends yet. Invite someone to get started." : "Loading…")
-                        .font(.system(size: 14)).foregroundStyle(muted)
-                        .listRowBackground(Color.white)
+                if !friendsStore.incomingRequests.isEmpty {
+                    Section("Friend requests") {
+                        ForEach(friendsStore.incomingRequests) { request in
+                            requestRow(request)
+                        }
+                    }
                 }
-                ForEach(friends) { item in
-                    let itemColor = Color(hex: item.color)
-                    Button {
-                        selectedFriendID = item.id
-                        showingFriends = false
-                    } label: {
-                        HStack(spacing: 12) {
-                            Circle().fill(itemColor.opacity(0.16)).frame(width: 44, height: 44)
-                                .overlay(Text(item.initials).font(.system(size: 14, weight: .bold)).foregroundStyle(itemColor))
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(ink)
-                                Text(pickerSubtitle(for: item)).font(.system(size: 12)).foregroundStyle(muted)
-                            }
-                            Spacer()
-                            if item.id == friend?.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(distanceTint) }
-                        }.padding(.vertical, 4)
-                    }.listRowBackground(Color.white)
+
+                Section(friendsStore.incomingRequests.isEmpty ? "" : "Friends") {
+                    if friends.isEmpty {
+                        Text(friendsStore.hasLoaded ? "No friends yet. Tap Invite a friend to add someone." : "Loading…")
+                            .font(.system(size: 14)).foregroundStyle(muted)
+                            .listRowBackground(Color.white)
+                    }
+                    ForEach(friends) { item in
+                        let itemColor = Color(hex: item.color)
+                        Button {
+                            selectedFriendID = item.id
+                            showingFriends = false
+                        } label: {
+                            HStack(spacing: 12) {
+                                Circle().fill(itemColor.opacity(0.16)).frame(width: 44, height: 44)
+                                    .overlay(Text(item.initials).font(.system(size: 14, weight: .bold)).foregroundStyle(itemColor))
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(ink)
+                                    Text(pickerSubtitle(for: item)).font(.system(size: 12)).foregroundStyle(muted)
+                                }
+                                Spacer()
+                                if item.id == friend?.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(distanceTint) }
+                            }.padding(.vertical, 4)
+                        }
+                        .listRowBackground(Color.white)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button("Remove", role: .destructive) { friendPendingRemoval = item }
+                        }
+                        .contextMenu {
+                            Button("Remove friend", systemImage: "person.badge.minus", role: .destructive) { friendPendingRemoval = item }
+                        }
+                    }
+                }
+
+                if let friendsError {
+                    Text(friendsError)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Color(red: 0.97, green: 0.39, blue: 0.35))
+                        .listRowBackground(Color.clear)
                 }
             }
             .scrollContentBackground(.hidden).background(Color(red: 0.965, green: 0.957, blue: 0.933))
+            .refreshable { await reloadFriends() }
             .navigationTitle("Your friends").navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showingFriends = false }.tint(ink) } }
+            .confirmationDialog(
+                "Remove \(friendPendingRemoval?.name ?? "friend")?",
+                isPresented: Binding(get: { friendPendingRemoval != nil }, set: { if !$0 { friendPendingRemoval = nil } }),
+                titleVisibility: .visible,
+                presenting: friendPendingRemoval
+            ) { item in
+                Button("Remove", role: .destructive) {
+                    Task {
+                        do {
+                            try await friendsStore.remove(item)
+                            friendsError = nil
+                        } catch {
+                            friendsError = "Couldn't remove \(item.name). Try again."
+                        }
+                    }
+                }
+            } message: { item in
+                Text("You and \(item.name) will stop seeing each other's location. You can add each other again with an invite code.")
+            }
         }
         .presentationDetents([.medium, .large])
+        .onAppear { friendsError = nil }
+    }
+
+    private func requestRow(_ request: FriendRequest) -> some View {
+        let color = Color(hex: request.color)
+        return HStack(spacing: 12) {
+            Circle().fill(color.opacity(0.16)).frame(width: 44, height: 44)
+                .overlay(Text(request.initials).font(.system(size: 14, weight: .bold)).foregroundStyle(color))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(request.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(ink)
+                Text("Wants to share locations").font(.system(size: 12)).foregroundStyle(muted)
+            }
+            Spacer()
+            Button {
+                Task {
+                    do { try await friendsStore.decline(request); friendsError = nil }
+                    catch { friendsError = "Couldn't decline \(request.name). Try again." }
+                }
+            } label: {
+                Image(systemName: "xmark").font(.system(size: 13, weight: .bold)).foregroundStyle(ink.opacity(0.7))
+                    .frame(width: 36, height: 36).background(Color.black.opacity(0.05), in: Circle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Decline \(request.name)")
+            Button {
+                Task {
+                    do { try await friendsStore.accept(request); friendsError = nil }
+                    catch { friendsError = "Couldn't accept \(request.name). Try again." }
+                }
+            } label: {
+                Text("Accept").font(.system(size: 13, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                    .padding(.horizontal, 14).frame(height: 36).background(ink, in: Capsule())
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 4)
+        .listRowBackground(Color.white)
     }
 
     private func pickerSubtitle(for item: Friend) -> String {
         guard let location = item.location else { return "No location shared yet" }
         let distance = miles(to: item).map { "\(formatMiles($0)) mi away · " } ?? ""
         return distance + "updated " + updatedText(location.updatedAt)
-    }
-
-    private var inviteSheet: some View {
-        NavigationStack {
-            VStack(spacing: 18) {
-                Image(systemName: "location.circle.fill").font(.system(size: 58)).foregroundStyle(ink).padding(.top, 18)
-                Text("Meet up with your people").font(.system(size: 23, weight: .bold, design: .rounded)).foregroundStyle(ink)
-                Text("Invite friends to share their live location and find each other with the compass.")
-                    .font(.system(size: 15)).multilineTextAlignment(.center).foregroundStyle(muted).padding(.horizontal, 28)
-                Button {
-                    if MFMessageComposeViewController.canSendText() {
-                        showingInvite = false
-                        showingContactPicker = true
-                    }
-                } label: {
-                    Label("Choose a contact to text", systemImage: "message.fill")
-                        .font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(.white)
-                        .frame(maxWidth: .infinity).frame(height: 54).background(ink, in: Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(!MFMessageComposeViewController.canSendText())
-                .padding(.horizontal, 25).padding(.top, 6)
-                if !MFMessageComposeViewController.canSendText() {
-                    Text("Text messaging isn’t available on this device.")
-                        .font(.system(size: 12, weight: .medium)).foregroundStyle(muted)
-                }
-                Spacer()
-            }
-            .frame(maxWidth: .infinity).background(Color(red: 0.965, green: 0.957, blue: 0.933))
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showingInvite = false }.tint(ink) } }
-        }.presentationDetents([.medium])
     }
 
     private var ink: Color { Color(red: 0.15, green: 0.25, blue: 0.22) }
