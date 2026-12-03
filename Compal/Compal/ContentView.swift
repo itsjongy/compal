@@ -10,40 +10,30 @@ import ContactsUI
 import MessageUI
 import UIKit
 
-private struct Friend: Identifiable {
-    let id: Int
-    let name: String
-    let initials: String
-    let color: Color
-    let coordinate: CLLocationCoordinate2D
-    let distance: String
-    let bearing: CLLocationDirection
-    let updated: String
-}
-
 struct ContentView: View {
+    @EnvironmentObject private var session: SessionStore
     @StateObject private var compass = CompassLocationManager()
-    @State private var selectedFriend = 0
+    @StateObject private var friendsStore = FriendsStore()
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var selectedFriendID: UUID?
     @State private var showingFriends = false
     @State private var showingInvite = false
     @State private var showingContactPicker = false
     @State private var showingMessageComposer = false
     @State private var invitePhoneNumber: String?
 
-    private let friends = [
-        Friend(id: 0, name: "Maya Chen", initials: "MC", color: Color(red: 0.97, green: 0.48, blue: 0.38), coordinate: .init(latitude: 37.7796, longitude: -122.4184), distance: "0.8", bearing: 42, updated: "just now"),
-        Friend(id: 1, name: "Jordan Lee", initials: "JL", color: Color(red: 0.52, green: 0.48, blue: 0.92), coordinate: .init(latitude: 37.7718, longitude: -122.4268), distance: "1.2", bearing: 228, updated: "2 min ago"),
-        Friend(id: 2, name: "Sam Rivera", initials: "SR", color: Color(red: 0.23, green: 0.68, blue: 0.58), coordinate: .init(latitude: 37.7862, longitude: -122.4112), distance: "2.4", bearing: 16, updated: "5 min ago")
-    ]
+    private var friends: [Friend] { friendsStore.friends }
+    private var friend: Friend? { friends.first { $0.id == selectedFriendID } ?? friends.first }
 
-    private var friend: Friend { friends[selectedFriend] }
-    private var distanceMiles: Double {
-        guard let location = compass.location else { return Double(friend.distance) ?? 0 }
-        return location.distance(from: CLLocation(latitude: friend.coordinate.latitude, longitude: friend.coordinate.longitude)) / 1609.344
+    /// Miles from me to a friend, or nil until both locations are known.
+    private func miles(to friend: Friend) -> Double? {
+        guard let me = compass.location, let there = friend.location?.clLocation else { return nil }
+        return me.distance(from: there) / 1609.344
     }
+    private var distanceMiles: Double? { friend.flatMap(miles(to:)) }
+    private var canPoint: Bool { compass.location != nil && friend?.location != nil }
     private var friendBearing: CLLocationDirection {
-        guard let location = compass.location else { return friend.bearing }
-        let target = CLLocation(latitude: friend.coordinate.latitude, longitude: friend.coordinate.longitude)
+        guard let location = compass.location, let target = friend?.location?.clLocation else { return 0 }
         let lat1 = location.coordinate.latitude * .pi / 180
         let lat2 = target.coordinate.latitude * .pi / 180
         let deltaLongitude = (target.coordinate.longitude - location.coordinate.longitude) * .pi / 180
@@ -52,10 +42,29 @@ struct ContentView: View {
         return (atan2(y, x) * 180 / .pi + 360).truncatingRemainder(dividingBy: 360)
     }
     private var distanceTint: Color {
-        let miles = distanceMiles
+        guard let miles = distanceMiles else { return muted }
         if miles < 0.5 { return Color(red: 0.22, green: 0.72, blue: 0.52) }
         if miles < 1.5 { return Color(red: 0.96, green: 0.67, blue: 0.29) }
         return Color(red: 0.97, green: 0.39, blue: 0.35)
+    }
+
+    private func formatMiles(_ miles: Double?) -> String {
+        guard let miles else { return "—" }
+        if miles < 10 { return String(format: "%.1f", miles) }
+        return Int(miles.rounded()).formatted(.number.grouping(.automatic))
+    }
+
+    private func updatedText(_ date: Date, now: Date = .now) -> String {
+        if now.timeIntervalSince(date) < 60 { return "just now" }
+        let formatter = RelativeDateTimeFormatter()
+        formatter.unitsStyle = .short
+        return formatter.localizedString(for: date, relativeTo: now)
+    }
+
+    /// Green when the friend's location is fresh (under 10 minutes), gray when stale.
+    private func isFresh(_ friend: Friend, now: Date = .now) -> Bool {
+        guard let updated = friend.location?.updatedAt else { return false }
+        return now.timeIntervalSince(updated) < 600
     }
 
     var body: some View {
@@ -65,7 +74,11 @@ struct ContentView: View {
                 header
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 22) {
-                        friendCard
+                        if let friend {
+                            friendCard(friend)
+                        } else {
+                            emptyFriendCard
+                        }
                         compassCard
                         distanceCard
                         updateNote
@@ -74,6 +87,7 @@ struct ContentView: View {
                     .padding(.top, 22)
                     .padding(.bottom, 26)
                 }
+                .refreshable { await reloadFriends() }
                 bottomBar
             }
         }
@@ -97,6 +111,18 @@ struct ContentView: View {
             }
         }
         .onAppear { compass.start() }
+        .task {
+            guard let myID = session.profile?.id else { return }
+            await friendsStore.start(myID: myID)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { Task { await reloadFriends() } }
+        }
+    }
+
+    private func reloadFriends() async {
+        guard let myID = session.profile?.id else { return }
+        await friendsStore.reload(myID: myID)
     }
 
     private var header: some View {
@@ -114,7 +140,7 @@ struct ContentView: View {
             Button { showingFriends = true } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "person.2.fill").font(.system(size: 13, weight: .semibold))
-                    Text("3 friends").font(.system(size: 13, weight: .semibold))
+                    Text(friends.count == 1 ? "1 friend" : "\(friends.count) friends").font(.system(size: 13, weight: .semibold))
                 }
                 .foregroundStyle(Color(red: 0.20, green: 0.31, blue: 0.28))
                 .padding(.horizontal, 13).padding(.vertical, 10)
@@ -125,27 +151,48 @@ struct ContentView: View {
         .padding(.horizontal, 22).padding(.top, 12).padding(.bottom, 6)
     }
 
-    private var friendCard: some View {
-        HStack(spacing: 13) {
-            ZStack(alignment: .bottomTrailing) {
-                Circle().fill(friend.color.opacity(0.16)).frame(width: 54, height: 54)
-                    .overlay(Text(friend.initials).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(friend.color))
-                Circle().fill(Color(red: 0.25, green: 0.75, blue: 0.52)).frame(width: 13, height: 13)
-                    .overlay(Circle().stroke(.white, lineWidth: 2)).offset(x: 1, y: 1)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(friend.name).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(ink)
-                HStack(spacing: 5) {
-                    Circle().fill(Color(red: 0.25, green: 0.75, blue: 0.52)).frame(width: 6, height: 6)
-                    Text("Sharing location · (friend.updated)").font(.system(size: 12, weight: .medium)).foregroundStyle(muted)
+    private func friendCard(_ friend: Friend) -> some View {
+        let color = Color(hex: friend.color)
+        return TimelineView(.periodic(from: .now, by: 30)) { context in
+            let fresh = isFresh(friend, now: context.date)
+            let dot = fresh ? Color(red: 0.25, green: 0.75, blue: 0.52) : muted.opacity(0.5)
+            HStack(spacing: 13) {
+                ZStack(alignment: .bottomTrailing) {
+                    Circle().fill(color.opacity(0.16)).frame(width: 54, height: 54)
+                        .overlay(Text(friend.initials).font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(color))
+                    Circle().fill(dot).frame(width: 13, height: 13)
+                        .overlay(Circle().stroke(.white, lineWidth: 2)).offset(x: 1, y: 1)
                 }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(friend.name).font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                    HStack(spacing: 5) {
+                        Circle().fill(dot).frame(width: 6, height: 6)
+                        Text(friend.location.map { "Sharing location · \(updatedText($0.updatedAt, now: context.date))" } ?? "No location shared yet")
+                            .font(.system(size: 12, weight: .medium)).foregroundStyle(muted)
+                    }
+                }
+                Spacer()
+                Button { showingFriends = true } label: {
+                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(ink.opacity(0.65))
+                        .frame(width: 34, height: 34).background(Color.black.opacity(0.045), in: Circle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        }
+    }
+
+    private var emptyFriendCard: some View {
+        HStack(spacing: 13) {
+            Circle().fill(Color.black.opacity(0.05)).frame(width: 54, height: 54)
+                .overlay(Image(systemName: "person.fill.questionmark").font(.system(size: 20)).foregroundStyle(muted))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(friendsStore.hasLoaded ? "No friends yet" : "Loading friends…")
+                    .font(.system(size: 18, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                Text(friendsStore.errorMessage ?? (friendsStore.hasLoaded ? "Invite someone to see them on your compass." : " "))
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(muted)
             }
             Spacer()
-            Button { showingFriends = true } label: {
-                Image(systemName: "chevron.down").font(.system(size: 12, weight: .bold)).foregroundStyle(ink.opacity(0.65))
-                    .frame(width: 34, height: 34).background(Color.black.opacity(0.045), in: Circle())
-            }
-            .buttonStyle(.plain)
         }
         .padding(16).background(.white, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
@@ -195,6 +242,7 @@ struct ContentView: View {
                         Circle().fill(distanceTint).frame(width: 9, height: 9)
                     }
                     .frame(width: side, height: side)
+                    .opacity(canPoint ? 1 : 0.25)
                     .rotationEffect(.degrees(friendBearing - compass.heading))
                     .shadow(color: distanceTint.opacity(0.16), radius: 12, y: 5)
                     .animation(.easeInOut(duration: 0.4), value: compass.heading)
@@ -233,7 +281,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text("DISTANCE AWAY").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1.1).foregroundStyle(muted)
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
-                    Text(String(format: "%.1f", distanceMiles)).font(.system(size: 37, weight: .bold, design: .rounded)).tracking(-1.8).foregroundStyle(distanceTint)
+                    Text(formatMiles(distanceMiles)).font(.system(size: 37, weight: .bold, design: .rounded)).tracking(-1.8).foregroundStyle(distanceTint)
                     Text("mi").font(.system(size: 15, weight: .semibold, design: .rounded)).foregroundStyle(muted)
                 }
             }
@@ -241,9 +289,9 @@ struct ContentView: View {
             Rectangle().fill(Color.black.opacity(0.08)).frame(width: 1, height: 45)
             Spacer()
             VStack(alignment: .leading, spacing: 7) {
-                Label("NEARBY", systemImage: "figure.walk")
+                Label(travelLabel, systemImage: (distanceMiles ?? 0) < 2 ? "figure.walk" : "car.fill")
                     .font(.system(size: 10, weight: .bold, design: .rounded)).tracking(0.8).foregroundStyle(muted)
-                Text(walkEstimate).font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                Text(travelEstimate).font(.system(size: 16, weight: .bold, design: .rounded)).foregroundStyle(ink)
             }
             Spacer(minLength: 4)
             ZStack {
@@ -258,9 +306,20 @@ struct ContentView: View {
         }
     }
 
-    private var walkEstimate: String {
-        let minutes = max(1, Int(distanceMiles * 20))
-        return "~\(minutes) min walk"
+    private var travelLabel: String { (distanceMiles ?? 0) < 2 ? "NEARBY" : "FAR AWAY" }
+
+    private var travelEstimate: String {
+        guard let miles = distanceMiles else {
+            guard let friend else { return "—" }
+            return friend.location == nil ? "No location" : "Finding you…"
+        }
+        if miles < 2 {
+            return "~\(max(1, Int(miles * 20))) min walk"
+        }
+        // Rough driving time at an average of 45 mph.
+        let minutes = Int((miles / 45 * 60).rounded())
+        if minutes < 60 { return "~\(minutes) min drive" }
+        return "~\(Int((Double(minutes) / 60).rounded())) hr drive"
     }
 
     private var updateNote: some View {
@@ -298,20 +357,26 @@ struct ContentView: View {
     private var friendPicker: some View {
         NavigationStack {
             List {
-                ForEach(Array(friends.enumerated()), id: \.element.id) { index, item in
+                if friends.isEmpty {
+                    Text(friendsStore.hasLoaded ? "No friends yet. Invite someone to get started." : "Loading…")
+                        .font(.system(size: 14)).foregroundStyle(muted)
+                        .listRowBackground(Color.white)
+                }
+                ForEach(friends) { item in
+                    let itemColor = Color(hex: item.color)
                     Button {
-                        selectedFriend = index
+                        selectedFriendID = item.id
                         showingFriends = false
                     } label: {
                         HStack(spacing: 12) {
-                            Circle().fill(item.color.opacity(0.16)).frame(width: 44, height: 44)
-                                .overlay(Text(item.initials).font(.system(size: 14, weight: .bold)).foregroundStyle(item.color))
+                            Circle().fill(itemColor.opacity(0.16)).frame(width: 44, height: 44)
+                                .overlay(Text(item.initials).font(.system(size: 14, weight: .bold)).foregroundStyle(itemColor))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(ink)
-                                Text("\(item.distance) mi away · updated \(item.updated)").font(.system(size: 12)).foregroundStyle(muted)
+                                Text(pickerSubtitle(for: item)).font(.system(size: 12)).foregroundStyle(muted)
                             }
                             Spacer()
-                            if index == selectedFriend { Image(systemName: "checkmark.circle.fill").foregroundStyle(distanceTint) }
+                            if item.id == friend?.id { Image(systemName: "checkmark.circle.fill").foregroundStyle(distanceTint) }
                         }.padding(.vertical, 4)
                     }.listRowBackground(Color.white)
                 }
@@ -321,6 +386,12 @@ struct ContentView: View {
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { showingFriends = false }.tint(ink) } }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func pickerSubtitle(for item: Friend) -> String {
+        guard let location = item.location else { return "No location shared yet" }
+        let distance = miles(to: item).map { "\(formatMiles($0)) mi away · " } ?? ""
+        return distance + "updated " + updatedText(location.updatedAt)
     }
 
     private var inviteSheet: some View {
@@ -483,5 +554,6 @@ private final class CompassLocationManager: NSObject, ObservableObject, CLLocati
 
 #Preview {
     ContentView()
+        .environmentObject(SessionStore())
 }
 

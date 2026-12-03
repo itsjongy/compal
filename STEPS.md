@@ -24,7 +24,7 @@ What's left to make Compal a working app, in order. Each section depends on the 
 - [ ] **You: test it.** Run the app on your iPhone: it should ask for your name, then show the compass. Relaunching should go straight to the compass.
 - [ ] **Later: attach an email to the account** so it can be recovered on a new phone (`supabase.auth.updateUser(email:)` plus a 6-digit code). Needs the email templates changed to send a code (`{{ .Token }}`) and, before real users, a custom email sender such as Resend, because Supabase's built-in sender allows only a few emails per hour.
 - [ ] **Later: CAPTCHA for anonymous sign-ups** (Authentication → Attack Protection) to stop scripted account creation. Supabase limits anonymous sign-ups to 30 per hour per IP address by default.
-- [ ] **Claude: Realtime subscription** to friends' rows in `locations` (wired up in step 3 and 4).
+- [x] **Claude: Realtime subscription** to friends' rows in `locations` (in `FriendsStore.swift`).
 
 ## 3. Location sharing
 
@@ -35,21 +35,22 @@ What's left to make Compal a working app, in order. Each section depends on the 
 
 ## 4. Friends
 
-- [ ] Replace the hardcoded friends (`ContentView.swift`, Maya / Jordan / Sam in San Francisco) with data from Supabase.
-- [ ] Make the header count real (it always says "3 friends").
-- [ ] Work out "updated" times from `updated_at` instead of fixed strings.
-- [ ] Calculate distances in the friend picker from live locations (it uses the fixed `item.distance`).
+- [x] Replace the hardcoded friends with accepted friends from Supabase (`FriendsStore.swift`), with live location updates over Realtime, pull-to-refresh, and a reload when the app comes back to the foreground.
+- [x] Make the header count real.
+- [x] Work out "updated" times from `updated_at` (refreshes every 30 seconds; the status dot turns gray after 10 minutes).
+- [x] Calculate distances in the friend picker from live locations.
+- [x] Dummy friends for testing: `supabase/scripts/dummy_users.sql` (Maya in SF and Jordan in LA as accepted friends, Sam in NYC as a pending request).
 - [ ] Invites: add a deep link or universal link (or code) to the text message, an accept flow, and a pending-requests screen.
 - [ ] Add a way to remove or block a friend.
 
 ## 5. Bugs and cleanup in the current code
 
-- [ ] `ContentView.swift`: "Sharing location · (friend.updated)" is missing a backslash, so the literal text shows instead of the time.
+- [x] `ContentView.swift`: "Sharing location · (friend.updated)" is missing a backslash, so the literal text shows instead of the time.
 - [ ] Pick one name: the UI and invite text say "waypoint"/"Waypoint", the project says "Compal".
 - [ ] Remove the unused SwiftData template code (`Item.swift` and the `ModelContainer` in `CompalApp.swift`).
 - [ ] The arrow in the distance card always points up-right (`arrow.up.right`). Rotate it to the friend's real direction or use a static icon.
-- [ ] Improve the walk estimate (currently a flat 20 minutes per mile).
-- [ ] Add an empty state. `friends[selectedFriend]` crashes when the list is empty.
+- [x] Improve the walk estimate: walking time under 2 miles, rough driving time (45 mph) beyond that.
+- [x] Add an empty state. `friends[selectedFriend]` crashes when the list is empty.
 - [ ] Show a message when location permission is denied (`didFailWithError` is empty, so the compass just sits at 0°).
 - [ ] Prompt for compass calibration and check heading accuracy, so the needle isn't silently wrong.
 
