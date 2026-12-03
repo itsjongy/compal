@@ -29,5 +29,9 @@ enum SupabaseConfig {
 
 let supabase = SupabaseClient(
     supabaseURL: SupabaseConfig.url,
-    supabaseKey: SupabaseConfig.publishableKey
+    supabaseKey: SupabaseConfig.publishableKey,
+    options: SupabaseClientOptions(
+        // Opt in to the SDK's upcoming default: report the saved session right away.
+        auth: .init(emitLocalSessionAsInitialSession: true)
+    )
 )

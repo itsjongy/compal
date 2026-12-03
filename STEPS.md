@@ -18,11 +18,12 @@ What's left to make Compal a working app, in order. Each section depends on the 
 - [x] **Database setup written:** `supabase/migrations/20261202000000_init.sql` creates the `profiles`, `friendships` and `locations` tables, Row Level Security, Realtime on `locations`, and the friend-request functions (`send_friend_request`, `accept_friend_request`, `remove_friendship`). Tested against a local Postgres.
 - [x] **Applied to the Supabase project** with the CLI (`supabase db push --remote`). The repo is linked to project `ukepwxykdmblfmqbnrzq`; future database changes go in `supabase/migrations/` and are applied the same way.
 - [x] **Checked:** **Table Editor** shows `profiles`, `friendships` and `locations`, each without an "RLS disabled" warning. **Database → Publications → supabase_realtime** lists `locations`.
-- [ ] **You: turn on phone sign-in.** **Authentication → Sign In / Providers → Phone** → enable it.
-  - It needs an SMS service. Twilio is the usual choice: sign up at twilio.com, buy a phone number (about $1/month plus a few cents per text), then paste the **Account SID**, **Auth Token** and **Message Service SID** into Supabase.
-  - For free testing, add **Test phone numbers and OTPs** on the same page (for example `15555550100=123456`). Those numbers sign in with the fixed code and no text is sent.
-- [ ] **You: shorten the code length if you like.** On the same page, set the OTP length (6 is the default) and expiry.
-- [ ] **Claude: sign-in screen in the app.** Enter phone number → enter code → set display name, using `supabase.auth.signInWithOTP(phone:)` and `verifyOTP`.
+- [x] **Decided: anonymous sign-in now, email later.** Phone sign-in needs a paid SMS service (Twilio), so it's skipped for now. Friends will connect through invite links/codes (step 4) instead of phone numbers.
+- [x] **Claude: sign-in in the app.** `SessionStore.swift` creates an anonymous account on first launch and reuses it afterwards; `RootView.swift` shows loading → pick a name and color → compass, or an error screen with "Try again".
+- [ ] **You: turn on anonymous sign-ins.** Dashboard → **Authentication → Sign In / Providers** → turn on **Allow anonymous sign-ins** → **Save**. Leave **Allow new users to sign up** on.
+- [ ] **You: test it.** Run the app on your iPhone: it should ask for your name, then show the compass. Relaunching should go straight to the compass.
+- [ ] **Later: attach an email to the account** so it can be recovered on a new phone (`supabase.auth.updateUser(email:)` plus a 6-digit code). Needs the email templates changed to send a code (`{{ .Token }}`) and, before real users, a custom email sender such as Resend, because Supabase's built-in sender allows only a few emails per hour.
+- [ ] **Later: CAPTCHA for anonymous sign-ups** (Authentication → Attack Protection) to stop scripted account creation. Supabase limits anonymous sign-ups to 30 per hour per IP address by default.
 - [ ] **Claude: Realtime subscription** to friends' rows in `locations` (wired up in step 3 and 4).
 
 ## 3. Location sharing

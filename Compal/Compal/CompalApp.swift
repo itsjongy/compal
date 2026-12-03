@@ -23,9 +23,12 @@ struct CompalApp: App {
         }
     }()
 
+    @StateObject private var session = SessionStore()
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            RootView()
+                .environmentObject(session)
         }
         .modelContainer(sharedModelContainer)
     }
