@@ -2,8 +2,8 @@
 //  Supabase.swift
 //  Compal
 //
-//  Shared Supabase client. Requires the supabase-swift package
-//  (https://github.com/supabase/supabase-swift) added to the Compal target.
+//  Shared Supabase client, from the supabase-swift package
+//  (https://github.com/supabase/supabase-swift).
 //
 
 import Foundation
@@ -12,10 +12,19 @@ import Supabase
 enum SupabaseConfig {
     static let url = URL(string: "https://ukepwxykdmblfmqbnrzq.supabase.co")!
 
-    // Publishable (anon) key from Project Settings → API Keys.
-    // This key is safe to ship in the app because Row Level Security protects the data.
-    // Never put the secret / service_role key here.
-    static let publishableKey = "PASTE_YOUR_PUBLISHABLE_KEY_HERE"
+    /// Publishable (anon) key. Set SUPABASE_PUBLISHABLE_KEY in Config/Local.xcconfig;
+    /// it reaches the app through Info.plist. It's safe to ship because Row Level
+    /// Security protects the data. Never use the secret / service_role key.
+    static let publishableKey: String = {
+        let key = (Bundle.main.object(forInfoDictionaryKey: "SupabasePublishableKey") as? String) ?? ""
+        if key.isEmpty || key.hasPrefix("$(") {
+            print("⚠️ SUPABASE_PUBLISHABLE_KEY is not set. Add it to Config/Local.xcconfig.")
+            return ""
+        }
+        return key
+    }()
+
+    static var isConfigured: Bool { !publishableKey.isEmpty }
 }
 
 let supabase = SupabaseClient(

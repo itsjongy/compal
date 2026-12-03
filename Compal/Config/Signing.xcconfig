@@ -10,4 +10,8 @@
 DEVELOPMENT_TEAM =
 BUNDLE_ID_PREFIX = Compal
 
+// Supabase publishable (anon) key. Leave empty here; set it in Local.xcconfig.
+// It reaches the app through Info.plist (SupabasePublishableKey).
+SUPABASE_PUBLISHABLE_KEY =
+
 #include? "Local.xcconfig"

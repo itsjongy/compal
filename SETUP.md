@@ -13,17 +13,20 @@ This guide covers two situations:
 
 1. Install **Xcode** from the Mac App Store and open it once so it can finish installing its components.
 2. In Xcode, go to **Settings → Accounts**, click **+** and sign in with your Apple ID. A free Apple ID works. It shows up as a "Personal Team".
-3. Set up your signing file:
+3. Set up your local settings file:
    1. Copy `Compal/Config/Local.xcconfig.example` to `Compal/Config/Local.xcconfig`.
    2. Fill in your values:
       ```
       DEVELOPMENT_TEAM = YOUR_TEAM_ID
       BUNDLE_ID_PREFIX = com.yourname.dev
+      SUPABASE_PUBLISHABLE_KEY = sb_publishable_...
       ```
       - **Team ID:** in Xcode, go to **Settings → Accounts**, select your team, and copy the ID shown. It's 10 characters, like `AB12CD34EF`.
       - **Bundle ID prefix:** anything unique to you. The app's bundle ID becomes `<prefix>.Compal`. Apple ignores capitalization, so if it says the ID is "not available", pick something more unusual.
+      - **Supabase key:** ask the project owner for it, or, if you have access to the Supabase project, copy it from the dashboard under **Project Settings → API Keys**. Use the **publishable** key (starts with `sb_publishable_`). Never use the secret or `service_role` key.
 
    Git ignores `Local.xcconfig`, so your settings never overwrite anyone else's.
+4. Open `Compal/Compal.xcodeproj` once and wait for Xcode to download the Swift packages (the Supabase SDK and its dependencies). The progress shows at the top of the window and in the **Package Dependencies** section of the sidebar. The first time can take a minute or two. You need internet for this.
 
 > **Don't change "Team" or "Bundle Identifier" in Xcode's Signing & Capabilities tab.** That writes your personal values into the shared project file. Edit `Local.xcconfig` instead. Seeing `$(BUNDLE_ID_PREFIX).Compal` in that tab is normal.
 
@@ -86,6 +89,8 @@ Nothing in the shared project needs to change, so nobody's setup overwrites anyo
 | **"Developer Mode disabled"** | Turn on Developer Mode on the phone ([step 2](#2-turn-on-developer-mode-on-their-iphone)). |
 | **"Does not allow apps from this developer" / "Untrusted Developer"** | Trust the developer on the phone ([step 4](#4-trust-you-as-a-developer-on-their-iphone)). |
 | **The app stopped opening after a week** | The free signing expired. Plug in the phone and press ⌘R. |
+| **"No such module 'Supabase'"** | Xcode hasn't downloaded the packages yet. Choose **File → Packages → Resolve Package Versions**, wait for it to finish, then build again. If that fails, try **File → Packages → Reset Package Caches**. |
+| **"⚠️ SUPABASE_PUBLISHABLE_KEY is not set" in the console** | Add `SUPABASE_PUBLISHABLE_KEY = …` to `Compal/Config/Local.xcconfig` (see [Before you start](#before-you-start-one-time-per-mac)), then do **Product → Clean Build Folder** (⇧⌘K) and run again. |
 | **"cannot add handler to 0 from 0 - dropping" in the console** | Harmless log noise from Apple's animation system. Ignore it. |
 
 ---

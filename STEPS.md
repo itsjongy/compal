@@ -1,0 +1,57 @@
+# Compal: steps to finish
+
+What's left to make Compal a working app, in order. Each section depends on the ones before it. Check items off as you go.
+
+---
+
+## 1. Fix the build ✅
+
+- [x] Add the supabase-swift package to the Compal target (pinned in `Package.resolved`).
+- [x] Move the Supabase publishable key out of `Supabase.swift` and into `Config/Local.xcconfig` (read through Info.plist as `SupabasePublishableKey`).
+- [x] Add `NSContactsUsageDescription` to `Info.plist`.
+- [x] **You:** build and run once on your iPhone from Xcode to confirm device signing still works.
+- [ ] **You:** commit the changes, including `Compal.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved`.
+- [ ] **You:** send the publishable key to teammates so they can add it to their own `Local.xcconfig` (see `SETUP.md`).
+
+## 2. Backend (Supabase)
+
+- [x] **Database setup written:** `supabase/migrations/20261202000000_init.sql` creates the `profiles`, `friendships` and `locations` tables, Row Level Security, Realtime on `locations`, and the friend-request functions (`send_friend_request`, `accept_friend_request`, `remove_friendship`). Tested against a local Postgres.
+- [x] **Applied to the Supabase project** with the CLI (`supabase db push --remote`). The repo is linked to project `ukepwxykdmblfmqbnrzq`; future database changes go in `supabase/migrations/` and are applied the same way.
+- [x] **Checked:** **Table Editor** shows `profiles`, `friendships` and `locations`, each without an "RLS disabled" warning. **Database → Publications → supabase_realtime** lists `locations`.
+- [ ] **You: turn on phone sign-in.** **Authentication → Sign In / Providers → Phone** → enable it.
+  - It needs an SMS service. Twilio is the usual choice: sign up at twilio.com, buy a phone number (about $1/month plus a few cents per text), then paste the **Account SID**, **Auth Token** and **Message Service SID** into Supabase.
+  - For free testing, add **Test phone numbers and OTPs** on the same page (for example `15555550100=123456`). Those numbers sign in with the fixed code and no text is sent.
+- [ ] **You: shorten the code length if you like.** On the same page, set the OTP length (6 is the default) and expiry.
+- [ ] **Claude: sign-in screen in the app.** Enter phone number → enter code → set display name, using `supabase.auth.signInWithOTP(phone:)` and `verifyOTP`.
+- [ ] **Claude: Realtime subscription** to friends' rows in `locations` (wired up in step 3 and 4).
+
+## 3. Location sharing
+
+- [ ] Upload your own location. `CompassLocationManager` receives it but never sends it anywhere.
+- [ ] Throttle uploads (for example, only after moving about 10 m or every N seconds) to save battery and writes.
+- [ ] Decide on background sharing. Right now the app asks for "When In Use" only. Sharing while closed needs "Always" permission, the `location` background mode, and `NSLocationAlwaysAndWhenInUseUsageDescription`. The `remote-notification` background mode is on but unused.
+- [ ] Add a control to pause or stop sharing.
+
+## 4. Friends
+
+- [ ] Replace the hardcoded friends (`ContentView.swift`, Maya / Jordan / Sam in San Francisco) with data from Supabase.
+- [ ] Make the header count real (it always says "3 friends").
+- [ ] Work out "updated" times from `updated_at` instead of fixed strings.
+- [ ] Calculate distances in the friend picker from live locations (it uses the fixed `item.distance`).
+- [ ] Invites: add a deep link or universal link (or code) to the text message, an accept flow, and a pending-requests screen.
+- [ ] Add a way to remove or block a friend.
+
+## 5. Bugs and cleanup in the current code
+
+- [ ] `ContentView.swift`: "Sharing location · (friend.updated)" is missing a backslash, so the literal text shows instead of the time.
+- [ ] Pick one name: the UI and invite text say "waypoint"/"Waypoint", the project says "Compal".
+- [ ] Remove the unused SwiftData template code (`Item.swift` and the `ModelContainer` in `CompalApp.swift`).
+- [ ] The arrow in the distance card always points up-right (`arrow.up.right`). Rotate it to the friend's real direction or use a static icon.
+- [ ] Improve the walk estimate (currently a flat 20 minutes per mile).
+- [ ] Add an empty state. `friends[selectedFriend]` crashes when the list is empty.
+- [ ] Show a message when location permission is denied (`didFailWithError` is empty, so the compass just sits at 0°).
+- [ ] Prompt for compass calibration and check heading accuracy, so the needle isn't silently wrong.
+
+## 6. Tests
+
+- [ ] Move the bearing, distance and cardinal-direction math out of the view and unit-test it in `CompalTests` (currently just the template example).

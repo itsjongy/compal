@@ -8,3 +8,7 @@ DEVELOPMENT_TEAM = YOUR_TEAM_ID
 // Something unique to you, like com.yourname. The app's bundle ID
 // becomes <prefix>.Compal.
 BUNDLE_ID_PREFIX = com.yourname
+
+// Supabase publishable key: Supabase dashboard → Project Settings → API Keys.
+// Use the publishable/anon key, never the secret/service_role key.
+SUPABASE_PUBLISHABLE_KEY = YOUR_PUBLISHABLE_KEY
