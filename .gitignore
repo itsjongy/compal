@@ -1,0 +1,11 @@
+# Build output from command-line builds
+build/
+
+# macOS Finder files
+.DS_Store
+
+# Personal Xcode settings
+xcuserdata/
+
+# Personal signing settings
+Compal/Config/Local.xcconfig

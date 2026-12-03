@@ -1,0 +1,10 @@
+// Copy this file to Local.xcconfig (same folder) and fill in your values.
+// Local.xcconfig is ignored by git, so each person keeps their own.
+
+// Your Team ID: Xcode → Settings → Accounts → select your team,
+// or developer.apple.com/account → Membership details.
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+
+// Something unique to you, like com.yourname. The app's bundle ID
+// becomes <prefix>.Compal.
+BUNDLE_ID_PREFIX = com.yourname

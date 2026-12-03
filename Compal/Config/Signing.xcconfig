@@ -1,0 +1,13 @@
+// Shared signing settings for every target.
+//
+// Each person's Apple team and bundle ID prefix live in Local.xcconfig,
+// which git ignores. To set it up, copy Local.xcconfig.example to
+// Local.xcconfig and fill in your own values.
+//
+// Don't change Team in Xcode's Signing & Capabilities tab: that writes your
+// team into the shared project file. Edit Local.xcconfig instead.
+
+DEVELOPMENT_TEAM =
+BUNDLE_ID_PREFIX = Compal
+
+#include? "Local.xcconfig"
