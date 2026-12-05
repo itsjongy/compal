@@ -151,7 +151,7 @@ struct ContentView: View {
                 Image(systemName: "location.north.circle.fill")
                     .font(.system(size: 27, weight: .medium))
                     .foregroundStyle(Color(red: 0.15, green: 0.25, blue: 0.22))
-                Text("waypoint")
+                Text("Compal")
                     .font(.system(size: 22, weight: .bold, design: .rounded))
                     .tracking(-0.7)
                     .foregroundStyle(Color(red: 0.15, green: 0.25, blue: 0.22))
