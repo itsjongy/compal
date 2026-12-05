@@ -136,7 +136,7 @@ struct ContentView: View {
         }
         .onChange(of: compass.location) { _, location in
             guard let location, let myID = session.profile?.id else { return }
-            Task { await sharer.handle(location, heading: compass.heading, userID: myID) }
+            Task { await sharer.handle(location, heading: compass.headingTracker.heading, userID: myID) }
         }
     }
 
@@ -258,23 +258,8 @@ struct ContentView: View {
                     Text("S").font(.system(size: 10, weight: .bold, design: .rounded)).foregroundStyle(muted).offset(y: side * 0.39)
                     Text("W").font(.system(size: 10, weight: .bold, design: .rounded)).foregroundStyle(muted).offset(x: -side * 0.39)
 
-                    // Keep every needle layer in the compass' square coordinate space so it
-                    // rotates around the center instead of using Path's off-center bounds.
-                    ZStack {
-                        Capsule().fill(distanceTint.opacity(0.12))
-                            .frame(width: 32, height: side * 0.32)
-                            .offset(y: -side * 0.16)
-                        NeedleHead().fill(distanceTint)
-                        NeedleTail().fill(ink.opacity(0.18))
-                        Circle().fill(.white).frame(width: 26, height: 26).overlay(Circle().stroke(ink.opacity(0.12), lineWidth: 1))
-                        Circle().fill(distanceTint).frame(width: 9, height: 9)
-                    }
-                    .frame(width: side, height: side)
-                    .opacity(canPoint ? 1 : 0.25)
-                    .rotationEffect(.degrees(friendBearing - compass.heading))
-                    .shadow(color: distanceTint.opacity(0.16), radius: 12, y: 5)
-                    .animation(.easeInOut(duration: 0.4), value: compass.heading)
-                    .animation(.spring(response: 0.5, dampingFraction: 0.75), value: friendBearing)
+                    CompassNeedle(heading: compass.headingTracker, bearing: friendBearing,
+                                  side: side, tint: distanceTint, ink: ink, canPoint: canPoint)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }
@@ -284,7 +269,7 @@ struct ContentView: View {
                 Image(systemName: "location.fill").font(.system(size: 10))
                 Text("YOUR HEADING").font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1.1)
                 Text("·").font(.system(size: 12, weight: .bold))
-                Text("\(Int(compass.heading.rounded()))° \(compass.cardinalDirection)").font(.system(size: 11, weight: .semibold, design: .rounded))
+                HeadingReadout(heading: compass.headingTracker)
             }
             .foregroundStyle(muted)
             .padding(.horizontal, 13).padding(.vertical, 8)
@@ -450,7 +435,15 @@ struct ContentView: View {
                     }
                 }
 
-                Section(friendsStore.incomingRequests.isEmpty ? "" : "Friends") {
+                if !friendsStore.outgoingRequests.isEmpty {
+                    Section("Pending") {
+                        ForEach(friendsStore.outgoingRequests) { request in
+                            pendingRow(request)
+                        }
+                    }
+                }
+
+                Section(friendsStore.incomingRequests.isEmpty && friendsStore.outgoingRequests.isEmpty ? "" : "Friends") {
                     if friends.isEmpty {
                         Text(friendsStore.hasLoaded ? "No friends yet. Tap Invite a friend to add someone." : "Loading…")
                             .font(.system(size: 14)).foregroundStyle(muted)
@@ -475,7 +468,9 @@ struct ContentView: View {
                         }
                         .listRowBackground(Color.white)
                         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button("Remove", role: .destructive) { friendPendingRemoval = item }
+                            // Not role: .destructive: that role makes the row disappear
+                            // right away, before the confirmation dialog is answered.
+                            Button("Remove") { friendPendingRemoval = item }.tint(.red)
                         }
                         .contextMenu {
                             Button("Remove friend", systemImage: "person.badge.minus", role: .destructive) { friendPendingRemoval = item }
@@ -552,6 +547,37 @@ struct ContentView: View {
         }
         .padding(.vertical, 4)
         .listRowBackground(Color.white)
+    }
+
+    /// A request the user sent that the other person hasn't accepted yet.
+    private func pendingRow(_ request: FriendRequest) -> some View {
+        let color = Color(hex: request.color)
+        return HStack(spacing: 12) {
+            Circle().fill(color.opacity(0.16)).frame(width: 44, height: 44)
+                .overlay(Text(request.initials).font(.system(size: 14, weight: .bold)).foregroundStyle(color))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(request.name).font(.system(size: 16, weight: .semibold)).foregroundStyle(ink)
+                Text("Waiting for them to accept").font(.system(size: 12)).foregroundStyle(muted)
+            }
+            Spacer()
+            Text("Pending").font(.system(size: 12, weight: .bold, design: .rounded)).foregroundStyle(muted)
+                .padding(.horizontal, 12).frame(height: 28).background(Color.black.opacity(0.05), in: Capsule())
+        }
+        .padding(.vertical, 4)
+        .listRowBackground(Color.white)
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Cancel") { cancelRequest(request) }.tint(.red)
+        }
+        .contextMenu {
+            Button("Cancel request", systemImage: "xmark.circle", role: .destructive) { cancelRequest(request) }
+        }
+    }
+
+    private func cancelRequest(_ request: FriendRequest) {
+        Task {
+            do { try await friendsStore.cancel(request); friendsError = nil }
+            catch { friendsError = "Couldn't cancel the request to \(request.name). Try again." }
+        }
     }
 
     private func pickerSubtitle(for item: Friend) -> String {
@@ -648,17 +674,15 @@ private struct MessageComposer: UIViewControllerRepresentable {
 
 @MainActor
 private final class CompassLocationManager: NSObject, ObservableObject, CLLocationManagerDelegate {
-    @Published var heading: CLLocationDirection = 0
+    /// The heading changes several times a second, so it's published separately:
+    /// only the needle and the heading label observe it, not the whole screen
+    /// (re-rendering everything on each reading made the friends list stutter).
+    let headingTracker = HeadingTracker()
     @Published var location: CLLocation?
     @Published private(set) var authorizationStatus: CLAuthorizationStatus = .notDetermined
     private let manager = CLLocationManager()
 
     var isAccessDenied: Bool { authorizationStatus == .denied || authorizationStatus == .restricted }
-
-    var cardinalDirection: String {
-        let directions = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-        return directions[Int(((heading + 22.5).truncatingRemainder(dividingBy: 360)) / 45)]
-    }
 
     override init() {
         super.init()
@@ -689,7 +713,7 @@ private final class CompassLocationManager: NSObject, ObservableObject, CLLocati
 
     func locationManager(_ manager: CLLocationManager, didUpdateHeading newHeading: CLHeading) {
         let value = newHeading.trueHeading >= 0 ? newHeading.trueHeading : newHeading.magneticHeading
-        heading = value
+        headingTracker.heading = value
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -697,6 +721,71 @@ private final class CompassLocationManager: NSObject, ObservableObject, CLLocati
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) { }
+}
+
+/// The device's compass heading in degrees (0 = true north).
+@MainActor
+private final class HeadingTracker: ObservableObject {
+    @Published var heading: CLLocationDirection = 0
+
+    var cardinalDirection: String {
+        let directions = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+        return directions[Int(((heading + 22.5).truncatingRemainder(dividingBy: 360)) / 45)]
+    }
+}
+
+/// The needle on the compass dial. Observes the heading itself so heading updates
+/// redraw only the needle.
+private struct CompassNeedle: View {
+    @ObservedObject var heading: HeadingTracker
+    let bearing: CLLocationDirection
+    let side: CGFloat
+    let tint: Color
+    let ink: Color
+    let canPoint: Bool
+
+    /// The needle's rotation in degrees. Not wrapped to 0–360, so it can always turn
+    /// the short way (e.g. 359° → 361° instead of spinning back to 1°).
+    @State private var angle: Double = 0
+
+    var body: some View {
+        // Keep every needle layer in the compass' square coordinate space so it
+        // rotates around the center instead of using Path's off-center bounds.
+        ZStack {
+            Capsule().fill(tint.opacity(0.12))
+                .frame(width: 32, height: side * 0.32)
+                .offset(y: -side * 0.16)
+            NeedleHead().fill(tint)
+            NeedleTail().fill(ink.opacity(0.18))
+            Circle().fill(.white).frame(width: 26, height: 26).overlay(Circle().stroke(ink.opacity(0.12), lineWidth: 1))
+            Circle().fill(tint).frame(width: 9, height: 9)
+        }
+        .frame(width: side, height: side)
+        .opacity(canPoint ? 1 : 0.25)
+        .rotationEffect(.degrees(angle))
+        .shadow(color: tint.opacity(0.16), radius: 12, y: 5)
+        .onAppear { angle = bearing - heading.heading }
+        .onChange(of: heading.heading) { turn(.easeInOut(duration: 0.4)) }
+        .onChange(of: bearing) { turn(.spring(response: 0.5, dampingFraction: 0.75)) }
+    }
+
+    /// Turns the needle to point at the friend by the shortest way around the dial.
+    private func turn(_ animation: Animation) {
+        // remainder(_:_:) gives the difference in -180...180.
+        let delta = remainder(bearing - heading.heading - angle, 360)
+        guard abs(delta) > 0.01 else { return }
+        withAnimation(animation) { angle += delta }
+    }
+}
+
+/// "42° NE", updated with the heading.
+private struct HeadingReadout: View {
+    @ObservedObject var heading: HeadingTracker
+
+    var body: some View {
+        Text("\(Int(heading.heading.rounded()))° \(heading.cardinalDirection)")
+            .font(.system(size: 11, weight: .semibold, design: .rounded))
+    }
 }
 
 #Preview {

@@ -2,9 +2,10 @@
 //  FriendsStore.swift
 //  Compal
 //
-//  Loads the signed-in user's friends, incoming friend requests and invite
+//  Loads the signed-in user's friends, friend requests (sent and received) and invite
 //  code from Supabase, and keeps locations and friendships live with Realtime.
-//  Also redeems invite codes and accepts, declines or removes friendships.
+//  Also redeems invite codes (which send a friend request) and accepts,
+//  declines, cancels or removes friendships.
 //
 //  Row Level Security does the filtering: the friendships query returns only
 //  rows the user is part of, and the locations table only returns rows for the
@@ -46,10 +47,10 @@ nonisolated struct FriendLocation: Codable, Equatable, Sendable {
     var clLocation: CLLocation { CLLocation(latitude: latitude, longitude: longitude) }
 }
 
-/// Someone who sent the user a friend request.
+/// A pending friend request: one sent to the user (incoming) or by the user (outgoing).
 struct FriendRequest: Identifiable, Equatable {
     let id: UUID            // friendship id
-    let requesterID: UUID
+    let personID: UUID      // the other person
     var name: String
     var color: String
 
@@ -61,9 +62,20 @@ struct FriendRequest: Identifiable, Equatable {
 
 /// What happened when the user entered an invite code.
 struct RedeemResult: Equatable {
+    enum Outcome: String {
+        /// A new friend request was sent; they still have to accept it.
+        case requestSent = "request_sent"
+        /// A request to them was already pending.
+        case alreadyRequested = "already_requested"
+        /// You were already friends.
+        case alreadyFriends = "already_friends"
+        /// They had already sent you a request, so now you're friends.
+        case accepted
+    }
+
     let friendID: UUID
     let friendName: String
-    let alreadyFriends: Bool
+    let outcome: Outcome
 }
 
 enum InviteCodeError: LocalizedError {
@@ -103,11 +115,13 @@ private nonisolated struct RedeemRow: Decodable, Sendable {
     let friendID: UUID
     let friendName: String
     let alreadyFriends: Bool
+    let outcome: String?
 
     enum CodingKeys: String, CodingKey {
         case friendID = "friend_id"
         case friendName = "friend_name"
         case alreadyFriends = "already_friends"
+        case outcome
     }
 }
 
@@ -127,6 +141,7 @@ private nonisolated struct ProfileRow: Decodable, Sendable {
 final class FriendsStore: ObservableObject {
     @Published private(set) var friends: [Friend] = []
     @Published private(set) var incomingRequests: [FriendRequest] = []
+    @Published private(set) var outgoingRequests: [FriendRequest] = []
     @Published private(set) var inviteCode: String?
     @Published private(set) var hasLoaded = false
     @Published private(set) var errorMessage: String?
@@ -154,15 +169,17 @@ final class FriendsStore: ObservableObject {
                 .value
             let accepted = friendships.filter { $0.status == "accepted" }
             let incoming = friendships.filter { $0.status == "pending" && $0.addresseeID == myID }
+            let outgoing = friendships.filter { $0.status == "pending" && $0.requesterID == myID }
             let friendshipByFriend = Dictionary(
                 accepted.map { (($0.requesterID == myID ? $0.addresseeID : $0.requesterID), $0.id) },
                 uniquingKeysWith: { a, _ in a })
             let friendIDs = Array(friendshipByFriend.keys)
-            let profileIDs = (friendIDs + incoming.map(\.requesterID)).map(\.uuidString)
+            let profileIDs = (friendIDs + incoming.map(\.requesterID) + outgoing.map(\.addresseeID)).map(\.uuidString)
 
             guard !profileIDs.isEmpty else {
                 friends = []
                 incomingRequests = []
+                outgoingRequests = []
                 hasLoaded = true
                 errorMessage = nil
                 return
@@ -191,10 +208,14 @@ final class FriendsStore: ObservableObject {
                                   color: profile.color, location: locationByUser[friendID])
                 }
                 .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            incomingRequests = incoming.compactMap { row -> FriendRequest? in
-                guard let profile = profileByID[row.requesterID] else { return nil }
-                return FriendRequest(id: row.id, requesterID: row.requesterID, name: Self.name(profile), color: profile.color)
+            func request(_ row: FriendshipRow, personID: UUID) -> FriendRequest? {
+                guard let profile = profileByID[personID] else { return nil }
+                return FriendRequest(id: row.id, personID: personID, name: Self.name(profile), color: profile.color)
             }
+            incomingRequests = incoming.compactMap { request($0, personID: $0.requesterID) }
+            outgoingRequests = outgoing
+                .compactMap { request($0, personID: $0.addresseeID) }
+                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             hasLoaded = true
             errorMessage = nil
         } catch {
@@ -219,7 +240,8 @@ final class FriendsStore: ObservableObject {
         inviteCode = try await supabase.rpc("regenerate_invite_code").execute().value
     }
 
-    /// Becomes friends with the owner of `code` (typed or pasted; case, spaces and dashes don't matter).
+    /// Sends a friend request to the owner of `code` (typed or pasted; case, spaces and
+    /// dashes don't matter), or accepts theirs if they already sent one.
     func redeem(code: String) async throws -> RedeemResult {
         let rows: [RedeemRow]
         do {
@@ -233,7 +255,9 @@ final class FriendsStore: ObservableObject {
         }
         guard let row = rows.first else { throw InviteCodeError.invalid }
         if let myID { await reload(myID: myID) }
-        return RedeemResult(friendID: row.friendID, friendName: row.friendName, alreadyFriends: row.alreadyFriends)
+        let outcome = row.outcome.flatMap(RedeemResult.Outcome.init(rawValue:))
+            ?? (row.alreadyFriends ? .alreadyFriends : .accepted)
+        return RedeemResult(friendID: row.friendID, friendName: row.friendName, outcome: outcome)
     }
 
     // MARK: - Requests and removing friends
@@ -246,6 +270,12 @@ final class FriendsStore: ObservableObject {
     func decline(_ request: FriendRequest) async throws {
         try await supabase.rpc("remove_friendship", params: ["friendship_id": request.id.uuidString]).execute()
         incomingRequests.removeAll { $0.id == request.id }
+    }
+
+    /// Withdraws a request the user sent.
+    func cancel(_ request: FriendRequest) async throws {
+        try await supabase.rpc("remove_friendship", params: ["friendship_id": request.id.uuidString]).execute()
+        outgoingRequests.removeAll { $0.id == request.id }
     }
 
     func remove(_ friend: Friend) async throws {

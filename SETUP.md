@@ -168,11 +168,16 @@ You need two users. Any two of these work: your iPhone, a simulator, a second si
 
 **Then, on the two devices:**
 1. On device 1, tap **Invite a friend** and tap **Copy** next to your code (it looks like `ABCD-2345`).
-2. On device 2, tap **Invite a friend**, enter or paste the code under **Have a friend's code?** and tap **Add friend**. To paste between simulators, copy on one, then paste on the other: the Mac's clipboard is shared with all simulators.
-3. Both devices should now show each other as friends, without refreshing. The header count goes up and the compass points toward the other person, with the distance and a walking or driving estimate.
+2. On device 2, tap **Invite a friend**, type the code under **Have a friend's code?**, or tap the box and choose **Paste**, then tap **Add friend**. To paste between simulators, copy on one, then paste on the other: the Mac's clipboard is shared with all simulators.
+   - Device 2 shows **"Friend request sent to …"**. In its friends list (the people icon in the header), device 1 appears under **Pending**.
+   - Device 1 gets a red badge on the friends button, without refreshing. Its friends list shows device 2 under **Friend requests**.
+3. On device 1, open the friends list and tap **Accept**. Both devices now show each other under **Friends**. The compass points toward the other person, with the distance and a walking or driving estimate.
 4. Move one device (change its simulator location, or walk around with the phone). The other device's distance and "updated" time change within about 15 to 60 seconds.
 
 Also try:
+- Entering the same code again while the request is pending: **"You've already sent … a friend request."**
+- Entering the code of someone who's already your friend: **"You've already added … as a friend."**
+- If device 1 has a pending request from device 2 and enters device 2's code, they become friends right away (both asked).
 - **Get a new code** on the invite screen: the old code stops working, and existing friends stay friends.
 - Entering a wrong code, an old code, or your own code: you get an error message.
 
@@ -180,7 +185,8 @@ Also try:
 1. Tap the friends button in the header (the people icon) to open the friends list. Tap a friend to point the compass at them.
 2. **Remove a friend:** swipe left on them (or long-press) and tap **Remove**, then confirm. They disappear from both devices.
 3. **Friend requests:** if someone has sent you a request, a red badge shows on the friends button. Open the list and tap **Accept** or the **✕** to decline.
-4. **Empty state:** with no friends, the compass screen shows a placeholder instead of a friend.
+4. **Cancel a request you sent:** under **Pending**, swipe left on the person (or long-press) and tap **Cancel**. It disappears from the other person's requests too.
+5. **Empty state:** with no friends, the compass screen shows a placeholder instead of a friend.
 
 ### 6.5 The compass (real iPhone only)
 1. Hold the phone flat and turn slowly in a circle. **Your heading** (e.g. `42° NE`) changes and the needle keeps pointing at the same spot.
@@ -189,13 +195,6 @@ Also try:
 
 ### 6.6 Unit and UI tests
 Press **⌘U** in Xcode with a simulator selected to run the test targets in `Compal/CompalTests` and `Compal/CompalUITests`. Results show in the **Test navigator** (⌘6).
-
-### 6.7 Dummy friends (team members with Supabase CLI access)
-`supabase/scripts/dummy_users.sql` adds sample friends (Maya in San Francisco, Jordan in Los Angeles, Sam in Seattle) to specific team members' accounts. It uses fixed user IDs, so edit the `dummy_links` list at the top of the script to add your own user ID (find it in **Authentication → Users** on the dashboard), then run:
-```bash
-supabase db query --remote -f supabase/scripts/dummy_users.sql
-```
-The comments at the top of the script explain how to find and remove the dummies.
 
 ---
 

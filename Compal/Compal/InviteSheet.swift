@@ -31,9 +31,20 @@ struct InviteSheet: View {
         return "Add me on Waypoint so we can find each other! In the app, tap \"Invite a friend\" and enter my code: \(code)"
     }
 
-    /// Letters and digits only; enough to tell whether the Add button should be enabled.
-    private var normalizedEntry: String {
-        enteredCode.uppercased().filter { $0.isLetter || $0.isNumber }
+    /// The code's letters and digits only, uppercased (at most 8).
+    private var normalizedEntry: String { Self.codeCharacters(enteredCode) }
+
+    private static func codeCharacters(_ text: String) -> String {
+        String(text.uppercased().filter { $0.isASCII && ($0.isLetter || $0.isNumber) }.prefix(8))
+    }
+
+    /// Formats typed or pasted text as XXXX-XXXX: caps it at 8 characters and adds the
+    /// dash once the 5th character is typed. The dash is cosmetic: deleting it just puts
+    /// it back, and backspacing past it removes it along with the 5th character.
+    private static func formatEntry(_ text: String) -> String {
+        let characters = codeCharacters(text)
+        guard characters.count > 4 else { return characters }
+        return "\(characters.prefix(4))-\(characters.dropFirst(4))"
     }
 
     var body: some View {
@@ -87,7 +98,7 @@ struct InviteSheet: View {
                 .textSelection(.enabled)
                 .accessibilityLabel(displayCode.map { "Your invite code: \($0.map(String.init).joined(separator: " "))" } ?? "Loading invite code")
 
-            Text("Send this code to a friend. When they enter it, you'll see each other on your compasses.")
+            Text("Send this code to a friend. When they enter it, you'll get a friend request to accept.")
                 .font(.system(size: 13)).foregroundStyle(Theme.muted)
                 .multilineTextAlignment(.center)
 
@@ -137,29 +148,21 @@ struct InviteSheet: View {
                 .font(.system(size: 10, weight: .bold, design: .rounded)).tracking(1.3)
                 .foregroundStyle(Theme.muted)
 
-            HStack(spacing: 10) {
-                TextField("XXXX-XXXX", text: $enteredCode)
-                    .font(.system(size: 20, weight: .semibold, design: .monospaced))
-                    .textInputAutocapitalization(.characters)
-                    .autocorrectionDisabled()
-                    .keyboardType(.asciiCapable)
-                    .submitLabel(.go)
-                    .focused($codeFieldFocused)
-                    .onSubmit(redeem)
-                    .padding(.horizontal, 14)
-                    .frame(height: 50)
-                    .background(Theme.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-                PasteButton(payloadType: String.self) { strings in
-                    guard let text = strings.first else { return }
-                    Task { @MainActor in
-                        enteredCode = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                    }
+            TextField("XXXX-XXXX", text: $enteredCode)
+                .font(.system(size: 20, weight: .semibold, design: .monospaced))
+                .textInputAutocapitalization(.characters)
+                .autocorrectionDisabled()
+                .keyboardType(.asciiCapable)
+                .submitLabel(.go)
+                .focused($codeFieldFocused)
+                .onSubmit(redeem)
+                .onChange(of: enteredCode) { _, newValue in
+                    let formatted = Self.formatEntry(newValue)
+                    if formatted != newValue { enteredCode = formatted }
                 }
-                .labelStyle(.iconOnly)
-                .buttonBorderShape(.capsule)
-                .tint(Theme.ink)
-            }
+                .padding(.horizontal, 14)
+                .frame(height: 50)
+                .background(Theme.background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             Button(action: redeem) {
                 Group {
@@ -198,10 +201,17 @@ struct InviteSheet: View {
             do {
                 let result = try await friendsStore.redeem(code: enteredCode)
                 enteredCode = ""
-                show(result.alreadyFriends
-                     ? "You're already friends with \(result.friendName)."
-                     : "You and \(result.friendName) are now friends!",
-                     isError: false)
+                let name = result.friendName
+                switch result.outcome {
+                case .requestSent:
+                    show("Friend request sent to \(name). You'll be friends once they accept.", isError: false)
+                case .alreadyRequested:
+                    show("You've already sent \(name) a friend request.", isError: true)
+                case .alreadyFriends:
+                    show("You've already added \(name) as a friend.", isError: true)
+                case .accepted:
+                    show("You and \(name) are now friends!", isError: false)
+                }
             } catch {
                 show(error.localizedDescription, isError: true)
             }

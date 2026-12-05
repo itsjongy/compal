@@ -1,9 +1,15 @@
 -- Dummy friends for testing.
 --
--- Turns three leftover anonymous test accounts into sample friends:
---   Maya Chen   (San Francisco) - friends with Patrick and David
---   Jordan Lee  (Los Angeles)   - friends with Patrick
---   Sam Rivera  (Seattle)       - friends with David; pending request to Patrick
+-- Sample people for testing (anonymous accounts, created if missing):
+--   Maya Chen    (San Francisco) - friends with Patrick and David
+--   Jordan Lee   (Los Angeles)   - pending request to Patrick
+--   Sam Rivera   (Seattle)       - friends with David; pending request to Patrick
+--   Riley Brooks (Columbus, OH)  - no connection to Patrick: add them with
+--                                  their invite code to test sent requests
+--                                  (a re-run cancels any request you sent)
+--
+-- Riley's invite code:
+--   select invite_code from public.profiles where id = '61a3625f-afac-4359-97b6-2d214648ab84';
 --
 -- This is test data for the shared Supabase project, not a migration: the
 -- user ids only exist in that project. Safe to re-run: it resets the dummies
@@ -24,7 +30,16 @@ create temp table dummies (id uuid, name text, color text, lat float8, lon float
 insert into dummies values
     ('77c0e8f3-f22f-407c-a07c-872e6f0c56ac', 'Maya Chen',  '#F77A61', 37.7796, -122.4184,  42, 0),  -- San Francisco (Civic Center)
     ('7be117f9-0c92-4be0-b25d-ff3ef6767c07', 'Jordan Lee', '#857AEB', 34.0522, -118.2437, 228, 2),  -- Los Angeles (downtown)
-    ('e4a98390-c7af-4099-af71-ba69b1fe6cdc', 'Sam Rivera', '#3BAD94', 47.6062, -122.3321,  16, 5);   -- Seattle (downtown)
+    ('e4a98390-c7af-4099-af71-ba69b1fe6cdc', 'Sam Rivera', '#3BAD94', 47.6062, -122.3321,  16, 5),   -- Seattle (downtown)
+    ('61a3625f-afac-4359-97b6-2d214648ab84', 'Riley Brooks', '#E8B04B', 39.9612, -82.9988, 270, 0); -- Columbus, Ohio (downtown)
+
+-- Create any missing accounts as anonymous users. The on_auth_user_created
+-- trigger gives each new account a profile and an invite code.
+insert into auth.users (instance_id, id, aud, role, is_anonymous, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+select '00000000-0000-0000-0000-000000000000', id, 'authenticated', 'authenticated', true,
+       '{"provider": "anonymous", "providers": ["anonymous"]}'::jsonb, '{}'::jsonb, now(), now()
+  from dummies
+on conflict (id) do nothing;
 
 -- Tag the accounts so they're easy to find and remove later.
 update auth.users u
@@ -52,13 +67,15 @@ on conflict (user_id) do update
 
 -- Friendships between dummies and real people. The dummy is always the
 -- requester, so a 'pending' row shows up as an incoming request for the
--- real person. Each run resets these pairs to the states listed here.
+-- real person. 'none' means no friendship. Each run resets these pairs to
+-- the states listed here.
 create temp table dummy_links (dummy_id uuid, user_id uuid, status text) on commit drop;
 insert into dummy_links values
     -- Patrick (b9a13262-975c-4e6a-89ba-7ca1ae3a8284)
     ('77c0e8f3-f22f-407c-a07c-872e6f0c56ac', 'b9a13262-975c-4e6a-89ba-7ca1ae3a8284', 'accepted'),  -- Maya
-    ('7be117f9-0c92-4be0-b25d-ff3ef6767c07', 'b9a13262-975c-4e6a-89ba-7ca1ae3a8284', 'accepted'),  -- Jordan
+    ('7be117f9-0c92-4be0-b25d-ff3ef6767c07', 'b9a13262-975c-4e6a-89ba-7ca1ae3a8284', 'pending'),   -- Jordan
     ('e4a98390-c7af-4099-af71-ba69b1fe6cdc', 'b9a13262-975c-4e6a-89ba-7ca1ae3a8284', 'pending'),   -- Sam
+    ('61a3625f-afac-4359-97b6-2d214648ab84', 'b9a13262-975c-4e6a-89ba-7ca1ae3a8284', 'none'),      -- Riley
     -- David (1776e818-a24a-41b3-bfa8-6a7977c92ca7)
     ('77c0e8f3-f22f-407c-a07c-872e6f0c56ac', '1776e818-a24a-41b3-bfa8-6a7977c92ca7', 'accepted'),  -- Maya
     ('e4a98390-c7af-4099-af71-ba69b1fe6cdc', '1776e818-a24a-41b3-bfa8-6a7977c92ca7', 'accepted');  -- Sam
@@ -70,6 +87,7 @@ delete from public.friendships f
 
 insert into public.friendships (requester_id, addressee_id, status, accepted_at)
 select dummy_id, user_id, status, case when status = 'accepted' then now() end
-  from dummy_links;
+  from dummy_links
+ where status <> 'none';
 
 commit;

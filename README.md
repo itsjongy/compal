@@ -15,8 +15,8 @@ It's like Find My, but instead of a map you get a compass: pick a friend, and th
 - **Distance and travel time:** shows how many miles away your friend is, with a walking estimate under 2 miles and a rough driving estimate beyond that
 - **Color-coded distance:** the needle and distance turn **green** (under 0.5 mi), **amber** (under 1.5 mi), or **coral** (farther)
 - **Live location sharing:** friends' positions update in real time, and each friend shows when their location was last updated
-- **Invite codes:** every user has a personal code (like `ABCD-2345`). Share it by text, copy, or the share sheet. Entering a friend's code connects you right away.
-- **Friend requests:** accept or decline requests, and remove a friend with a swipe
+- **Invite codes:** every user has a personal code (like `ABCD-2345`). Share it by text, copy, or the share sheet. Entering a friend's code sends them a friend request, which shows as **Pending** until they accept.
+- **Friend requests:** accept or decline requests, cancel ones you sent, and remove a friend with a swipe
 - **Sharing switch:** turn sharing off at any time, which deletes your location from the server
 - **No sign-up form:** an account is created automatically on first launch. You just pick a name and a color.
 
