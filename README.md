@@ -73,7 +73,7 @@ All direction and distance math happens on the phone:
 4. Select your iPhone as the run destination and press **Run** (⌘R).
 5. Allow location access when the app asks.
 
-**See [SETUP.md](SETUP.md)** for the full walkthrough, including Developer Mode, trusting the developer on the phone, free Apple ID limits, and troubleshooting.
+**See [SETUP.md](SETUP.md)** for the full walkthrough: running in the simulator or on your iPhone, Developer Mode, trusting the developer on the phone, free Apple ID limits, a feature-by-feature test plan, and troubleshooting.
 
 ## 📁 Project structure
 
@@ -95,8 +95,7 @@ compal/
 ├── supabase/
 │   ├── migrations/               # Database tables, security rules, and functions
 │   └── scripts/                  # Dummy friends for testing
-├── SETUP.md                      # How to run the app on an iPhone
-└── STEPS.md                      # Remaining work, checked off as we go
+└── SETUP.md                      # How to run and test the app (simulator or iPhone)
 ```
 
 ### Database changes
@@ -108,8 +107,6 @@ supabase db push
 ```
 
 ## 🗺️ Roadmap
-
-See [STEPS.md](STEPS.md) for the detailed list. Highlights:
 
 - [x] Compass needle with live heading and distance
 - [x] Anonymous accounts with a name and color
